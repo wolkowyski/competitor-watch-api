@@ -1,16 +1,18 @@
 import os
 import re
 import time
+from typing import Optional
+
 import requests
 from bs4 import BeautifulSoup
 from datetime import datetime, timezone
 from urllib.parse import urljoin
 from database import get_db
 
-CACHE_DIR = "cache"
+CACHE_DIR = os.getenv("CACHE_DIR", "cache")
 os.makedirs(CACHE_DIR, exist_ok=True)
 
-USER_AGENT = "CompetitorWatchBot/1.0 (+https://github.com/braianwolkowyski/competitor-watch-api)"
+USER_AGENT = "CompetitorWatchBot/1.0 (+https://github.com/wolkowyski/competitor-watch-api)"
 REQUEST_DELAY = 0.5  # Polite delay between outbound calls
 TIMEOUT = 10
 
@@ -40,11 +42,13 @@ def run_polite_ingestion(max_pages: int = 3) -> dict:
     start_ts = time.time()
     current_url = "https://books.toscrape.com/catalogue/page-1.html"
     extracted_books = []
+    pages_read = 0
 
     for page_idx in range(1, max_pages + 1):
         html = fetch_html_cached(current_url, f"page_{page_idx}")
         if not html:
             break
+        pages_read += 1
 
         soup = BeautifulSoup(html, "html.parser")
         pods = soup.select("article.product_pod")
@@ -87,16 +91,26 @@ def run_polite_ingestion(max_pages: int = 3) -> dict:
         else:
             break
 
-    # Persist into SQLite using INSERT OR REPLACE for idempotency
+    # Upsert keyed on product_url: re-syncing updates prices and stock but keeps
+    # each product's id (INSERT OR REPLACE deletes the row and assigns a new id)
     conn = get_db()
     cursor = conn.cursor()
     ingested_count = 0
     for b in extracted_books:
         cursor.execute("""
-            INSERT OR REPLACE INTO products (
+            INSERT INTO products (
                 title, product_url, price_text, price_gbp, availability_text,
                 rating_text, description, source_page, fetched_at
             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(product_url) DO UPDATE SET
+                title = excluded.title,
+                price_text = excluded.price_text,
+                price_gbp = excluded.price_gbp,
+                availability_text = excluded.availability_text,
+                rating_text = excluded.rating_text,
+                description = excluded.description,
+                source_page = excluded.source_page,
+                fetched_at = excluded.fetched_at
         """, (
             b["title"], b["product_url"], b["price_text"], b["price_gbp"],
             b["availability_text"], b["rating_text"], b["description"],
@@ -116,6 +130,6 @@ def run_polite_ingestion(max_pages: int = 3) -> dict:
     return {
         "status": "success",
         "items_ingested": ingested_count,
-        "source_pages": max_pages,
+        "source_pages": pages_read,
         "duration_ms": duration_ms
     }
