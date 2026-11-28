@@ -1,24 +1,15 @@
-import sqlite3
 from datetime import datetime, timezone
 
-def run_seed():
-    conn = sqlite3.connect("competitor_data.db")
-    cursor = conn.cursor()
+from dotenv import load_dotenv
 
-    cursor.execute("""
-        CREATE TABLE IF NOT EXISTS products (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            title TEXT NOT NULL,
-            product_url TEXT NOT NULL UNIQUE,
-            price_text TEXT NOT NULL,
-            price_gbp REAL NOT NULL,
-            availability_text TEXT NOT NULL,
-            rating_text TEXT,
-            description TEXT,
-            source_page TEXT NOT NULL,
-            fetched_at TEXT NOT NULL
-        )
-    """)
+load_dotenv()
+
+from database import get_db, init_db  # noqa: E402
+
+def run_seed():
+    init_db()
+    conn = get_db()
+    cursor = conn.cursor()
 
     sample_items = [
         ("A Light in the Attic", "https://books.toscrape.com/catalogue/a-light-in-the-attic_1000/index.html", "£51.77", 51.77, "In stock (22 available)", "Three", "Poetry collection by Shel Silverstein."),
