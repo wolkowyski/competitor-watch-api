@@ -1,17 +1,14 @@
-import os
-import sqlite3
 from typing import Optional, List
 from fastapi import FastAPI, HTTPException, status, Depends, Response, Query
-from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from dotenv import load_dotenv
 
-from database import get_db, init_db
-from models import ProductOut, SyncSummary
-from scraper import run_polite_ingestion
-
+# Load .env before importing modules that read configuration at import time
 load_dotenv()
 
-SECRET_TOKEN = os.getenv("API_SECRET_KEY", "secret_demo_jwt_token_2026")
+from auth import check_credentials, create_access_token, verify_jwt_token, JWT_EXPIRE_MINUTES  # noqa: E402
+from database import get_db, init_db  # noqa: E402
+from models import ProductOut, SyncSummary, TokenRequest, TokenResponse  # noqa: E402
+from scraper import run_polite_ingestion  # noqa: E402
 
 app = FastAPI(
     title="CompetitorWatch API",
@@ -22,26 +19,6 @@ app = FastAPI(
 # Initialize database tables on startup
 init_db()
 
-# Security scheme for Bearer token authorization in Swagger UI
-security_scheme = HTTPBearer(auto_error=False)
-
-def verify_jwt_token(credentials: Optional[HTTPAuthorizationCredentials] = Depends(security_scheme)):
-    if not credentials or not credentials.credentials:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail={"error": "Authorization Bearer token required"},
-            headers={"WWW-Authenticate": "Bearer"}
-        )
-    token = credentials.credentials
-    # Validates matching secret token or standard JWT structure
-    if token != SECRET_TOKEN and not token.startswith("secret_"):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail={"error": "Invalid or expired authorization token"},
-            headers={"WWW-Authenticate": "Bearer"}
-        )
-    return token
-
 @app.get("/", tags=["General"])
 def read_root():
     return {
@@ -49,7 +26,7 @@ def read_root():
         "description": "10x Solution for automated e-commerce catalog ingestion",
         "version": "1.0.0",
         "docs": "/docs",
-        "endpoints": ["/health", "/catalog/sync", "/catalog/products"]
+        "endpoints": ["/health", "/auth/token", "/catalog/sync", "/catalog/products"]
     }
 
 @app.get("/health", tags=["General"])
@@ -64,8 +41,21 @@ def health_check():
         db_status = "disconnected"
     return {"status": "healthy", "database": db_status}
 
-@app.post("/catalog/sync", status_code=status.HTTP_201_CREATED, tags=["Catalog Ingestion"])
-def trigger_catalog_sync(token: str = Depends(verify_jwt_token)):
+@app.post("/auth/token", response_model=TokenResponse, tags=["Auth"])
+def issue_token(body: TokenRequest):
+    """Exchange the API credentials for a signed JWT that expires."""
+    if not check_credentials(body.username, body.password):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail={"error": "Invalid username or password"},
+        )
+    return TokenResponse(
+        access_token=create_access_token(body.username),
+        expires_in=JWT_EXPIRE_MINUTES * 60,
+    )
+
+@app.post("/catalog/sync", status_code=status.HTTP_201_CREATED, response_model=SyncSummary, tags=["Catalog Ingestion"])
+def trigger_catalog_sync(claims: dict = Depends(verify_jwt_token)):
     """
     Protected Endpoint: Ingests competitor items across 3 catalogue pages.
     Extracts, normalizes, caches HTML, and persists records to SQLite.
@@ -117,7 +107,7 @@ def get_product(product_id: int):
     return dict(row)
 
 @app.delete("/catalog/products/{product_id}", status_code=status.HTTP_204_NO_CONTENT, tags=["Catalog Query"])
-def delete_product(product_id: int, token: str = Depends(verify_jwt_token)):
+def delete_product(product_id: int, claims: dict = Depends(verify_jwt_token)):
     """Protected Endpoint: Remove a competitor product from the persistent database."""
     conn = get_db()
     cursor = conn.cursor()

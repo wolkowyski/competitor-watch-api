@@ -1,4 +1,4 @@
-from pydantic import BaseModel, HttpUrl, Field
+from pydantic import BaseModel
 from typing import Optional
 
 class ProductOut(BaseModel):
@@ -17,3 +17,12 @@ class SyncSummary(BaseModel):
     items_ingested: int
     source_pages: int
     duration_ms: int
+
+class TokenRequest(BaseModel):
+    username: str
+    password: str
+
+class TokenResponse(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    expires_in: int
