@@ -1,0 +1,21 @@
+[project]
+name = "competitor-watch-api"
+version = "1.1.0"
+description = "Competitor catalog ingestion and price tracking REST API (FastAPI + SQLite)."
+requires-python = ">=3.11"
+license = "MIT"
+authors = [{ name = "Braian Wolkowyski" }]
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff.lint.flake8-bugbear]
+# FastAPI declares dependencies and parameters as argument defaults
+extend-immutable-calls = ["fastapi.Depends", "fastapi.Query"]

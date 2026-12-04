@@ -1,0 +1,15 @@
+services:
+  api:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      # Change these outside a local demo
+      JWT_SECRET: ${JWT_SECRET:-local-demo-secret-change-me}
+      API_USERNAME: ${API_USERNAME:-admin}
+      API_PASSWORD: ${API_PASSWORD:-change-me}
+    volumes:
+      - data:/data
+
+volumes:
+  data:
