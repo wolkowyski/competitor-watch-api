@@ -8,9 +8,10 @@ from conftest import PAGE_1, make_page
 
 
 class FakeResponse:
-    def __init__(self, text, status_code=200):
+    def __init__(self, text, status_code=200, headers=None):
         self.text = text
         self.status_code = status_code
+        self.headers = headers or {"Content-Type": "text/html; charset=utf-8"}
 
 
 @pytest.fixture()
@@ -56,6 +57,22 @@ def test_http_errors_are_not_cached(app_env, monkeypatch):
     monkeypatch.setattr(app_env.scraper.requests, "get", lambda *a, **k: FakeResponse("down", 503))
     assert app_env.real_fetch("https://example.test/p1", "p1") is None
     assert not os.path.exists(os.path.join(app_env.scraper.CACHE_DIR, "p1.html"))
+
+
+def test_page_without_declared_charset_is_decoded_as_utf8(app_env, monkeypatch):
+    """books.toscrape.com sends no charset; requests would decode "£" as "Â£"."""
+    import requests
+
+    raw = "<p class='price_color'>£51.77</p>".encode()
+    resp = requests.Response()
+    resp.status_code = 200
+    resp._content = raw
+    resp.headers["Content-Type"] = "text/html"
+    resp.encoding = "ISO-8859-1"  # what requests infers from a bare text/html
+    monkeypatch.setattr(app_env.scraper, "REQUEST_DELAY", 0)
+    monkeypatch.setattr(app_env.scraper.requests, "get", lambda *a, **k: resp)
+
+    assert app_env.real_fetch("https://example.test/p1", "p1") == "<p class='price_color'>£51.77</p>"
 
 
 def test_missing_rating_is_null_not_invented(app_env):

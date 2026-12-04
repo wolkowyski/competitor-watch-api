@@ -58,6 +58,9 @@ def fetch_html_cached(url: str, cache_key: str, refresh: bool = False) -> str | 
     if resp.status_code != 200:
         logger.warning("Fetching %s returned HTTP %s", url, resp.status_code)
         return None
+    if "charset" not in resp.headers.get("Content-Type", "").lower():
+        # Without a declared charset requests assumes ISO-8859-1 and "£" becomes "Â£"
+        resp.encoding = resp.apparent_encoding
     with open(cache_path, "w", encoding="utf-8") as f:
         f.write(resp.text)
     return resp.text
