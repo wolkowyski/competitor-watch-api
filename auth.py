@@ -1,10 +1,10 @@
 """JWT authentication: issues signed, expiring tokens and validates them."""
+
 import hmac
 import logging
 import os
 import secrets
-from datetime import datetime, timedelta, timezone
-from typing import Optional
+from datetime import UTC, datetime, timedelta
 
 import jwt
 from fastapi import Depends, HTTPException, status
@@ -44,8 +44,8 @@ def check_credentials(username: str, password: str) -> bool:
     return user_ok and pass_ok
 
 
-def create_access_token(subject: str, expires_minutes: Optional[int] = None) -> str:
-    now = datetime.now(timezone.utc)
+def create_access_token(subject: str, expires_minutes: int | None = None) -> str:
+    now = datetime.now(UTC)
     minutes = JWT_EXPIRE_MINUTES if expires_minutes is None else expires_minutes
     payload = {
         "sub": subject,
@@ -57,7 +57,7 @@ def create_access_token(subject: str, expires_minutes: Optional[int] = None) -> 
 
 
 def verify_jwt_token(
-    credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer_scheme),
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
 ) -> dict:
     """FastAPI dependency: returns the token claims or responds 401."""
     if not credentials or not credentials.credentials:
@@ -71,6 +71,6 @@ def verify_jwt_token(
             options={"require": ["exp", "iat", "sub"]},
         )
     except jwt.ExpiredSignatureError:
-        raise _unauthorized("Token expired")
+        raise _unauthorized("Token expired") from None
     except jwt.InvalidTokenError:
-        raise _unauthorized("Invalid authorization token")
+        raise _unauthorized("Invalid authorization token") from None
