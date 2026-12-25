@@ -1,177 +1,234 @@
-# CompetitorWatch API
+<p align="center"><img src="docs/img/logo.svg" width="88" alt="CompetitorWatch logo: a price line stepping down"></p>
 
-[![Tests](https://github.com/wolkowyski/competitor-watch-api/actions/workflows/tests.yml/badge.svg)](https://github.com/wolkowyski/competitor-watch-api/actions/workflows/tests.yml)
-[![Python](https://img.shields.io/badge/Python-3.11%20|%203.14-3776AB?logo=python&logoColor=white)](https://www.python.org/)
-[![FastAPI](https://img.shields.io/badge/FastAPI-0.165-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com)
-[![Ruff](https://img.shields.io/badge/lint-ruff-D7FF64?logo=ruff&logoColor=black)](https://docs.astral.sh/ruff/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+<h1 align="center">CompetitorWatch API</h1>
 
-**A REST API that ingests a competitor's product catalog, normalizes prices and stock, and keeps a history of every price and stock change**, so the catalog can be queried and monitored instead of checked by hand.
+<p align="center">A REST API that reads a competitor's product catalog and keeps the history of every price and stock change.</p>
 
-Built as the capstone of the **FlyRank Backend AI Engineering** track ([v1.0.0](https://github.com/wolkowyski/competitor-watch-api/releases/tag/v1.0.0) is the submitted version) and extended afterwards with price tracking, Docker and a stricter test suite.
+<p align="center">
+  <a href="https://github.com/wolkowyski/competitor-watch-api/actions/workflows/tests.yml"><img src="https://github.com/wolkowyski/competitor-watch-api/actions/workflows/tests.yml/badge.svg" alt="Tests"></a>
+  <a href="https://github.com/wolkowyski/competitor-watch-api/releases/latest"><img src="https://img.shields.io/github/v/release/wolkowyski/competitor-watch-api?color=49cc90" alt="Latest release"></a>
+  <img src="https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white" alt="Python 3.11 or newer">
+  <img src="https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white" alt="FastAPI">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="MIT license"></a>
+</p>
 
-![Swagger UI with the ingestion, query and price-tracking endpoints](docs/img/endpoints.png)
+<p align="center"><b>English</b> · <a href="README.es.md">Español</a></p>
 
-## Highlights
+![Swagger UI: a sync finds two changed prices, and /catalog/changes lists the previous and the new price of each one](docs/img/demo.webp)
 
-- **Price and stock tracking:** each sync records a history row only when something changed, and `GET /catalog/changes` lists what moved across the whole catalog.
-- **Polite scraping pipeline:** follows pagination, waits 500 ms between requests, identifies itself with a User-Agent and caches pages on disk with an expiry.
-- **Signed, expiring JWTs (HS256)** on the routes that write; credentials compared in constant time.
-- **Honest data:** a field that cannot be parsed is stored as `null` or skipped, never invented; a sync that cannot reach the site answers `502` and is logged as `FAILED`.
-- **33 offline tests** (pytest, no network), ruff, CI on Python 3.11 and 3.14, pinned dependencies with Dependabot, and a Docker image on GitHub Container Registry.
+<p align="center"><sub>Recorded on the real API. It reads a local copy of the demo store with two prices edited, because the public one never changes them.</sub></p>
+
+## What it is for
+
+Checking a competitor's prices by hand means opening each product and copying numbers into a spreadsheet, and last week's prices are gone unless somebody saved them. This API reads the catalog in one call, stores it in SQLite and records what moved, so "what changed since Monday?" becomes a query.
+
+I built it as the capstone of the FlyRank Backend AI Engineering track ([v1.0.0](https://github.com/wolkowyski/competitor-watch-api/releases/tag/v1.0.0) is the version I submitted) and kept improving it. The demo target is [books.toscrape.com](https://books.toscrape.com), a public sandbox made for scraping practice.
+
+- **Price and stock history.** A sync adds a history row only when something changed.
+- **A polite crawler.** It follows the pagination, waits 500 ms between requests, identifies itself, caches pages on disk and never runs two crawls at once.
+- **No made-up data.** A product whose price cannot be read is skipped and counted, and a missing rating is `null`. A sync that loses a page says `partial`, and one that reads nothing answers `502`.
+- **Signed tokens.** Routes that write need a JWT (HS256) that expires.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    client([Client])
+    subgraph app
+        main["main.py<br/>routes and validation"]
+        auth["auth.py<br/>JWT"]
+        scraper["scraper.py<br/>crawl and parse"]
+        catalog["catalog.py<br/>queries"]
+        database["database.py<br/>connection and schema"]
+    end
+    site[["books.toscrape.com"]]
+    cache[("Page cache<br/>on disk")]
+    db[("SQLite")]
+
+    client -->|HTTP| main
+    main -->|write routes| auth
+    main -->|sync| scraper
+    main -->|read, delete| catalog
+    scraper -->|500 ms apart| site
+    scraper <--> cache
+    scraper -->|store| catalog
+    main & scraper -.->|open a connection| database
+    catalog & database --> db
+```
+
+| Module | Responsibility |
+|---|---|
+| [`app/main.py`](app/main.py) | Routes, parameter validation and status codes |
+| [`app/auth.py`](app/auth.py) | Issues and verifies tokens |
+| [`app/scraper.py`](app/scraper.py) | Fetches pages, applies the cache, parses products and runs the sync |
+| [`app/catalog.py`](app/catalog.py) | Every query on products, history and sync runs |
+| [`app/database.py`](app/database.py) | Connection, schema and the upgrade from v1.0 |
+| [`app/models.py`](app/models.py) | Request and response models |
+| [`app/config.py`](app/config.py) | Settings from the environment |
+| [`app/seed.py`](app/seed.py) | Five sample products, no network needed |
+
+There is one source and one database, so the modules are plain functions that call each other. Interfaces for swapping either one would have a single implementation today.
+
+### What a sync does
+
+```mermaid
+flowchart TD
+    A["POST /catalog/sync"] --> B{"Page cached<br/>and fresh?"}
+    B -- yes --> D["Parse the products"]
+    B -- no --> C["Fetch the page"]
+    C -- fails --> E{"Any page<br/>read before?"}
+    E -- no --> X["502, logged as FAILED"]
+    E -- yes --> P["Keep what was read,<br/>logged as PARTIAL"]
+    C -- ok --> D
+    D -- "next page, up to 3" --> B
+    D -- "last page" --> F{"Each product:<br/>already known?"}
+    P --> F
+    F -- no --> G["Insert it with its<br/>first history row"]
+    F -- yes --> H{"Price or stock<br/>changed?"}
+    H -- yes --> I["Update it and<br/>add a history row"]
+    H -- no --> J["Update fetched_at"]
+```
+
+Products, history rows and the log entry are saved in one transaction. Products are matched by URL, so an id stays the same across syncs.
+
+### Data model
+
+```mermaid
+erDiagram
+    products ||--o{ price_history : "has"
+    products {
+        integer id PK
+        text title
+        text product_url UK
+        text price_text "as published"
+        real price_gbp "parsed"
+        text availability_text
+        text rating_text "nullable"
+        text source_page
+        text fetched_at
+    }
+    price_history {
+        integer id PK
+        integer product_id FK "deleted with the product"
+        real price_gbp
+        text availability_text
+        text observed_at
+    }
+    sync_logs {
+        integer id PK
+        text timestamp
+        text status "COMPLETED, PARTIAL or FAILED"
+        integer pages_read
+        integer items_ingested
+        integer new_products
+        integer changed_products
+        integer duration_ms
+        text error "nullable"
+    }
+```
+
+`GET /catalog/changes` compares each history row with the previous one of the same product using the `LAG` window function, so no column has to store the old price.
 
 ## Quick start
 
-**With Docker:**
+With Docker:
 
 ```bash
 git clone https://github.com/wolkowyski/competitor-watch-api.git
 cd competitor-watch-api
-docker compose up --build -d        # API on http://localhost:8000, data in a named volume
+docker compose up --build -d
 ```
 
-**With Python 3.11+:**
+With Python 3.11 or newer:
 
 ```bash
 python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
-cp .env.example .env                                # set JWT_SECRET, API_USERNAME and API_PASSWORD
-uvicorn app.main:app --reload --port 8000
+cp .env.example .env
+uvicorn app.main:app --reload
 ```
 
-Interactive documentation: [http://localhost:8000/docs](http://localhost:8000/docs). The demo target is [books.toscrape.com](https://books.toscrape.com), a public sandbox built for scraping practice that stands in for a competitor's store.
+The interactive documentation is at [localhost:8000/docs](http://localhost:8000/docs). To try the queries without touching the network, load five sample products with `python -m app.seed`.
+
+There is also a published image:
+
+```bash
+docker run -p 8000:8000 -e API_PASSWORD=pick-one -v competitorwatch:/data \
+  ghcr.io/wolkowyski/competitor-watch-api:latest
+```
 
 ## Walkthrough
 
 ```bash
-# 1. Get a JWT (default demo credentials: admin / change-me)
+# 1. Get a token (these are the demo credentials)
 TOKEN=$(curl -s -X POST localhost:8000/auth/token -H "Content-Type: application/json" \
   -d '{"username": "admin", "password": "change-me"}' | python -c "import sys, json; print(json.load(sys.stdin)['access_token'])")
 
-# 2. Ingest the catalog: 3 pages, 60 products
+# 2. Read the catalog: 3 pages, 60 products
 curl -s -X POST localhost:8000/catalog/sync -H "Authorization: Bearer $TOKEN"
-# {"status":"success","items_ingested":60,"items_skipped":0,"new_products":60,"changed_products":0,"source_pages":3,"duration_ms":4706}
+# {"status":"success","items_ingested":60,"items_skipped":0,"new_products":60,"changed_products":0,"source_pages":3,"duration_ms":4284}
 
-# 3. Query with filters and pagination (the total is in the X-Total-Count header)
+# 3. Filter and paginate (the total comes in the X-Total-Count header)
 curl -i "localhost:8000/catalog/products?min_price=20&max_price=30&limit=5"
 curl -s "localhost:8000/catalog/products?search=attic"
 
-# 4. Price history of a product, and every change in the catalog since a date
+# 4. History of one product, and every change since a date
 curl -s localhost:8000/catalog/products/1/history
 curl -s "localhost:8000/catalog/changes?since=2026-12-01T00:00:00Z"
 
-# 5. Sync again: pages come from the cache for an hour; ?refresh=true fetches them again
+# 5. Sync again: pages come from the cache for an hour, unless you ask to refresh them
 curl -s -X POST "localhost:8000/catalog/sync?refresh=true" -H "Authorization: Bearer $TOKEN"
 curl -s localhost:8000/catalog/syncs
 ```
 
-A change looks like this:
-
-```json
-{
-  "product_id": 1,
-  "title": "A Light in the Attic",
-  "previous_price_gbp": 51.77,
-  "price_gbp": 47.5,
-  "previous_availability_text": "In stock",
-  "availability_text": "In stock",
-  "observed_at": "2026-12-05T09:00:12+00:00"
-}
-```
-
-> The sandbox site never changes its prices, so against it `/catalog/changes` stays empty. The tests simulate price and stock changes to cover that path.
-
-To explore the query endpoints without touching the network, `python -m app.seed` loads five sample products.
+On my computer the first sync takes a little over 4 seconds, of which 1.5 are the polite delay. With the pages cached it takes about 50 ms.
 
 ## Endpoints
 
-| Method | Path | Auth | Description |
+| Method | Path | Token | Description |
 |---|---|---|---|
-| `GET` | `/health` | | Liveness and database check |
-| `POST` | `/auth/token` | | Exchange credentials for a JWT |
-| `POST` | `/catalog/sync` | JWT | Crawl the catalog, upsert products, record changes. `?refresh=true` skips the cache. `502` if no page could be read |
-| `GET` | `/catalog/syncs` | | Recent sync runs, failed ones included |
-| `GET` | `/catalog/products` | | List with `min_price`, `max_price`, `search`, `limit`, `offset` |
+| `GET` | `/health` | | Reads the database; `503` if it cannot |
+| `POST` | `/auth/token` | | Exchanges the credentials for a token |
+| `POST` | `/catalog/sync` | yes | Reads the catalog. `?refresh=true` skips the cache |
+| `GET` | `/catalog/syncs` | | Latest runs, including partial and failed ones |
+| `GET` | `/catalog/products` | | Filters: `min_price`, `max_price`, `search`, `limit`, `offset` |
 | `GET` | `/catalog/products/{id}` | | One product |
-| `DELETE` | `/catalog/products/{id}` | JWT | Remove a product and its history |
-| `GET` | `/catalog/products/{id}/history` | | Every observed price and stock state, oldest first |
-| `GET` | `/catalog/changes` | | Price and stock changes, newest first. `?since=` (ISO 8601) and `limit` |
-
-## How it works
-
-```mermaid
-flowchart LR
-    A[POST /catalog/sync] --> B{Page cached<br/>and fresh?}
-    B -- yes --> D[Parse products]
-    B -- no --> C[GET page<br/>500 ms delay] --> D
-    D --> E{Product known?}
-    E -- no --> F[Insert product<br/>+ first history row]
-    E -- yes --> G{Price or stock<br/>changed?}
-    G -- yes --> H[Update product<br/>+ history row]
-    G -- no --> I[Update fetched_at]
-    F & H & I --> J[(SQLite)]
-```
-
-- **Stable ids:** products are upserted by URL, so a product keeps its id across syncs.
-- **Append-only history:** `price_history` gets a row only when a product first appears or its price or stock changes, so repeated syncs do not grow the table. `/catalog/changes` compares each row with the previous one of the same product using the `LAG` window function.
-- **One transaction per sync:** all upserts, history rows and the sync log entry are committed together.
-
-| File | Responsibility |
-|---|---|
-| [`main.py`](app/main.py) | FastAPI app and routes |
-| [`scraper.py`](app/scraper.py) | Crawler, disk cache, parsing, upsert and history |
-| [`auth.py`](app/auth.py) | JWT issuing and validation |
-| [`database.py`](app/database.py) | SQLite connection, schema and the v1.0 upgrade |
-| [`models.py`](app/models.py) | Pydantic request and response models |
-| [`seed.py`](app/seed.py) | Offline sample data |
+| `DELETE` | `/catalog/products/{id}` | yes | Deletes a product and its history |
+| `GET` | `/catalog/products/{id}/history` | | Every price and stock state, oldest first |
+| `GET` | `/catalog/changes` | | Price and stock changes, newest first. Filters: `since` (ISO 8601), `limit` |
 
 ## Configuration
 
-Set in `.env` (see [`.env.example`](.env.example)) or as environment variables:
+Set these in `.env` (start from [`.env.example`](.env.example)) or as environment variables.
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `JWT_SECRET` | random per process | Signing key. Without it, tokens die on restart |
+| `JWT_SECRET` | random | Signing key. If you leave it empty, tokens stop working when the API restarts |
 | `JWT_EXPIRE_MINUTES` | `30` | Token lifetime |
-| `API_USERNAME` / `API_PASSWORD` | `admin` / `change-me` | Credentials for `/auth/token` |
+| `API_USERNAME` / `API_PASSWORD` | `admin` / `change-me` | Credentials for `/auth/token`. The API logs a warning while the password is the default one |
 | `DATABASE_FILE` | `competitor_data.db` | SQLite file |
-| `CACHE_DIR` | `cache` | Cached HTML pages |
+| `CACHE_DIR` | `cache` | Cached pages |
 | `CACHE_TTL_SECONDS` | `3600` | How long a cached page is reused |
 
 ## Tests
 
 ```bash
 pip install -r requirements-dev.txt
-python -m pytest -v
+python -m pytest
 ruff check . && ruff format --check .
 ```
 
-The suite never touches the network: catalog pages are served from in-memory HTML and `requests.get` is replaced where needed. It covers the login flow and rejected tokens (missing, malformed, expired, signed with another secret), ingestion across pages, stable ids, price history and changes, the `since` filter, failed syncs, cache expiry and refresh, charset decoding, unparseable prices, pagination, cascading deletes and the upgrade of a v1.0 database.
+The 38 tests run without a network: the crawler reads pages built in memory. They cover tokens (missing, malformed, expired, signed with another key), the sync with its failures and simultaneous requests, history and changes, the cache, page encoding, filters and pagination, and the upgrade of a v1.0 database.
 
-## Docker image
+On every pull request, CI runs them on Python 3.11 and 3.14, then builds the Docker image and checks that it answers. Version tags publish the image to GitHub Container Registry.
 
-Every version tag publishes the image to GitHub Container Registry:
+## Limits
 
-```bash
-docker run -p 8000:8000 -e JWT_SECRET=change-me-to-something-long -v competitorwatch:/data \
-  ghcr.io/wolkowyski/competitor-watch-api:latest
-```
-
-## Limitations
-
-- **One source:** the parser targets the markup of books.toscrape.com. Another store needs its own selectors.
-- **Synchronous sync:** ingestion runs inside the request (about 4–5 s for 3 pages without cache). Scheduling is left to an external cron or a CI job calling `POST /catalog/sync`.
-- **Single user:** one set of credentials from the environment; no user table or roles.
-- **SQLite:** fine for one instance; several replicas writing at once would need PostgreSQL.
-
-## The 10x claim (capstone)
-
-Checking 60 competitor products by hand (open each page, copy price and stock into a spreadsheet) takes well over an hour. One authenticated call ingests and indexes them in about 4–5 seconds, 1.5 s of which is the deliberate delay between requests, and in a few dozen milliseconds when the pages are cached. With the price history, the manual comparison against last week's spreadsheet disappears too.
-
-The capstone asked for five concepts: API endpoints, database persistence, authentication, caching, and a fifth one by choice. Background jobs were swapped for the web scraping pipeline, because the value of the project is turning external web data into structured, queryable records.
+- The parser reads the markup of books.toscrape.com. Another store needs its own selectors.
+- The sync runs inside the request. To schedule it, call `POST /catalog/sync` from cron or a CI job.
+- There is one user, set in the environment, and no limit on login attempts. Put a reverse proxy with rate limiting in front before exposing it.
+- SQLite and the one-sync-at-a-time lock assume a single process. Several replicas would need PostgreSQL and a shared lock.
 
 ## License
 
-[MIT](LICENSE) © 2026 Braian Wolkowyski.
-
-Part of [Braian Wolkowyski](https://github.com/wolkowyski)'s portfolio.
+[MIT](LICENSE) © 2026 Braian Leonel Wolkowyski. More projects in [my profile](https://github.com/wolkowyski).
