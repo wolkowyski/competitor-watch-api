@@ -64,8 +64,8 @@ def find_products(
         where.append("price_gbp >= ?")
         params.append(min_price)
     if search:
-        where.append("title LIKE ?")
-        params.append(f"%{search.strip()}%")
+        where.append("instr(lower(title), lower(?)) > 0")  # unlike LIKE, "%" and "_" have no special meaning
+        params.append(search.strip())
     condition = " AND ".join(where)
 
     total = conn.execute(f"SELECT count(*) FROM products WHERE {condition}", params).fetchone()[0]

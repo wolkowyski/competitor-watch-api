@@ -106,6 +106,7 @@ def test_filters(client, headers):
     assert [p["title"] for p in pricey] == ["Pricey Book"]
     found = client.get("/catalog/products", params={"search": "pricey"}).json()
     assert [p["title"] for p in found] == ["Pricey Book"]
+    assert client.get("/catalog/products", params={"search": "%"}).json() == []
 
 
 def test_pagination_and_total_count(client, headers):
