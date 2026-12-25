@@ -3,8 +3,9 @@
 import sqlite3
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
+from typing import Annotated
 
-from fastapi import Depends, FastAPI, HTTPException, Query, Response, status
+from fastapi import Depends, FastAPI, HTTPException, Path, Query, Response, status
 
 from app import __version__, catalog, config
 from app.auth import check_credentials, create_access_token, verify_jwt_token
@@ -19,6 +20,9 @@ from app.models import (
     TokenResponse,
 )
 from app.scraper import SyncFailedError, run_polite_ingestion
+
+SQLITE_MAX_INT = 2**63 - 1  # the driver raises OverflowError above this
+ProductId = Annotated[int, Path(ge=1, le=SQLITE_MAX_INT)]
 
 
 @asynccontextmanager
@@ -117,7 +121,7 @@ def list_products(
     min_price: float | None = Query(None, ge=0, description="Only products at or above this price (GBP)"),
     search: str | None = Query(None, description="Search products by title keyword"),
     limit: int = Query(50, ge=1, le=200),
-    offset: int = Query(0, ge=0),
+    offset: int = Query(0, ge=0, le=SQLITE_MAX_INT),
 ):
     """Public query endpoint with filters and pagination. The total count is in the X-Total-Count header."""
     with connect() as conn:
@@ -129,7 +133,7 @@ def list_products(
 
 
 @app.get("/catalog/products/{product_id}", response_model=ProductOut, tags=["Catalog Query"])
-def get_product(product_id: int):
+def get_product(product_id: ProductId):
     """Retrieve details for a single competitor product."""
     with connect() as conn:
         row = catalog.get_product(conn, product_id)
@@ -139,7 +143,7 @@ def get_product(product_id: int):
 
 
 @app.get("/catalog/products/{product_id}/history", response_model=list[PricePoint], tags=["Price Tracking"])
-def get_price_history(product_id: int):
+def get_price_history(product_id: ProductId):
     """Every observed price and stock state of a product, oldest first."""
     with connect() as conn:
         if not catalog.get_product(conn, product_id):
@@ -167,7 +171,7 @@ def list_changes(
     dependencies=[Depends(verify_jwt_token)],
     tags=["Catalog Query"],
 )
-def delete_product(product_id: int):
+def delete_product(product_id: ProductId):
     """Protected: removes a product and its price history."""
     with connect() as conn:
         deleted = catalog.delete_product(conn, product_id)

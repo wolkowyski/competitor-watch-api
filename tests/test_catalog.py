@@ -136,3 +136,8 @@ def test_delete_also_removes_history(client, headers):
     with connect() as conn:
         left = conn.execute("SELECT count(*) FROM price_history WHERE product_id = ?", (product_id,)).fetchone()[0]
     assert left == 0
+
+
+def test_numbers_beyond_sqlite_range_are_rejected(client):
+    assert client.get(f"/catalog/products/{2**63}").status_code == 422
+    assert client.get("/catalog/products", params={"offset": 2**63}).status_code == 422
