@@ -1,10 +1,10 @@
 [project]
 name = "competitor-watch-api"
-version = "1.1.0"
+version = "1.2.0"
 description = "Competitor catalog ingestion and price tracking REST API (FastAPI + SQLite)."
 requires-python = ">=3.11"
 license = "MIT"
-authors = [{ name = "Braian Wolkowyski" }]
+authors = [{ name = "Braian Leonel Wolkowyski" }]
 
 [tool.ruff]
 line-length = 120
