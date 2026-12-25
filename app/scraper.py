@@ -1,9 +1,8 @@
-"""Polite crawler: fetches the catalog pages, parses products and stores them with their price history."""
+"""Polite crawler: fetches the catalog pages, parses the products and hands them over to be stored."""
 
 import logging
 import os
 import re
-import sqlite3
 import time
 from datetime import UTC, datetime
 from urllib.parse import urljoin
@@ -11,7 +10,7 @@ from urllib.parse import urljoin
 import requests
 from bs4 import BeautifulSoup
 
-from app import __version__, config
+from app import __version__, catalog, config
 from app.database import connect
 
 logger = logging.getLogger("competitorwatch.scraper")
@@ -95,62 +94,6 @@ def parse_page(html: str, page_url: str) -> tuple[list[dict], int, str | None]:
     return products, skipped, urljoin(page_url, next_link["href"]) if next_link else None
 
 
-def store_products(conn: sqlite3.Connection, products: list[dict], observed_at: str) -> tuple[int, int]:
-    """Upserts products keyed on product_url and records a history row when price or stock changes.
-
-    Returns (new_products, changed_products). Ids stay stable across re-syncs.
-    """
-    new, changed = 0, 0
-    for p in products:
-        current = conn.execute(
-            "SELECT id, price_gbp, availability_text FROM products WHERE product_url = ?", (p["product_url"],)
-        ).fetchone()
-
-        if current is None:
-            product_id = conn.execute(
-                """INSERT INTO products (title, product_url, price_text, price_gbp, availability_text,
-                                         rating_text, source_page, fetched_at)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
-                (
-                    p["title"],
-                    p["product_url"],
-                    p["price_text"],
-                    p["price_gbp"],
-                    p["availability_text"],
-                    p["rating_text"],
-                    p["source_page"],
-                    observed_at,
-                ),
-            ).lastrowid
-            new += 1
-        else:
-            product_id = current["id"]
-            conn.execute(
-                """UPDATE products SET title = ?, price_text = ?, price_gbp = ?, availability_text = ?,
-                                       rating_text = ?, source_page = ?, fetched_at = ?
-                   WHERE id = ?""",
-                (
-                    p["title"],
-                    p["price_text"],
-                    p["price_gbp"],
-                    p["availability_text"],
-                    p["rating_text"],
-                    p["source_page"],
-                    observed_at,
-                    product_id,
-                ),
-            )
-            if current["price_gbp"] == p["price_gbp"] and current["availability_text"] == p["availability_text"]:
-                continue
-            changed += 1
-
-        conn.execute(
-            "INSERT INTO price_history (product_id, price_gbp, availability_text, observed_at) VALUES (?, ?, ?, ?)",
-            (product_id, p["price_gbp"], p["availability_text"], observed_at),
-        )
-    return new, changed
-
-
 def run_polite_ingestion(max_pages: int = 3, refresh: bool = False) -> dict:
     start = time.perf_counter()
     url: str | None = START_URL
@@ -169,22 +112,19 @@ def run_polite_ingestion(max_pages: int = 3, refresh: bool = False) -> dict:
 
     observed_at = now_iso()
     with connect() as conn:
-        if pages_read == 0:
-            duration_ms = int((time.perf_counter() - start) * 1000)
-            conn.execute(
-                """INSERT INTO sync_logs (timestamp, duration_ms, items_ingested, status, pages_read, error)
-                   VALUES (?, ?, 0, 'FAILED', 0, ?)""",
-                (observed_at, duration_ms, "No catalog page could be fetched"),
-            )
-        else:
-            new, changed = store_products(conn, products, observed_at)
-            duration_ms = int((time.perf_counter() - start) * 1000)
-            conn.execute(
-                """INSERT INTO sync_logs (timestamp, duration_ms, items_ingested, status, pages_read,
-                                          new_products, changed_products)
-                   VALUES (?, ?, ?, 'COMPLETED', ?, ?, ?)""",
-                (observed_at, duration_ms, len(products), pages_read, new, changed),
-            )
+        new, changed = catalog.store_products(conn, products, observed_at)
+        duration_ms = int((time.perf_counter() - start) * 1000)
+        catalog.log_sync(
+            conn,
+            timestamp=observed_at,
+            status="COMPLETED" if pages_read else "FAILED",
+            duration_ms=duration_ms,
+            pages_read=pages_read,
+            items_ingested=len(products),
+            new_products=new,
+            changed_products=changed,
+            error=None if pages_read else "No catalog page could be fetched",
+        )
 
     if pages_read == 0:
         raise SyncFailedError("No catalog page could be fetched")

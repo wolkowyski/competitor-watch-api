@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Response, status
 
-from app import __version__, config
+from app import __version__, catalog, config
 from app.auth import check_credentials, create_access_token, verify_jwt_token
 from app.database import connect, init_db
 from app.models import (
@@ -35,8 +35,6 @@ app = FastAPI(
     version=__version__,
     lifespan=lifespan,
 )
-
-PRODUCT_COLUMNS = "id, title, product_url, price_text, price_gbp, availability_text, rating_text, fetched_at"
 
 
 def not_found(product_id: int) -> HTTPException:
@@ -108,13 +106,7 @@ def trigger_catalog_sync(
 def list_syncs(limit: int = Query(20, ge=1, le=100)):
     """Most recent sync runs first, including failed ones."""
     with connect() as conn:
-        rows = conn.execute(
-            """SELECT id, timestamp, status, duration_ms, pages_read, items_ingested,
-                      new_products, changed_products, error
-               FROM sync_logs ORDER BY id DESC LIMIT ?""",
-            (limit,),
-        ).fetchall()
-    return [dict(r) for r in rows]
+        return [dict(r) for r in catalog.recent_syncs(conn, limit)]
 
 
 @app.get("/catalog/products", response_model=list[ProductOut], tags=["Catalog Query"])
@@ -127,24 +119,10 @@ def list_products(
     offset: int = Query(0, ge=0),
 ):
     """Public query endpoint with filters and pagination. The total count is in the X-Total-Count header."""
-    where, params = ["1 = 1"], []
-    if max_price is not None:
-        where.append("price_gbp <= ?")
-        params.append(max_price)
-    if min_price is not None:
-        where.append("price_gbp >= ?")
-        params.append(min_price)
-    if search:
-        where.append("title LIKE ?")
-        params.append(f"%{search.strip()}%")
-    condition = " AND ".join(where)
-
     with connect() as conn:
-        total = conn.execute(f"SELECT count(*) FROM products WHERE {condition}", params).fetchone()[0]
-        rows = conn.execute(
-            f"SELECT {PRODUCT_COLUMNS} FROM products WHERE {condition} ORDER BY id LIMIT ? OFFSET ?",
-            [*params, limit, offset],
-        ).fetchall()
+        total, rows = catalog.find_products(
+            conn, min_price=min_price, max_price=max_price, search=search, limit=limit, offset=offset
+        )
     response.headers["X-Total-Count"] = str(total)
     return [dict(r) for r in rows]
 
@@ -153,7 +131,7 @@ def list_products(
 def get_product(product_id: int):
     """Retrieve details for a single competitor product."""
     with connect() as conn:
-        row = conn.execute(f"SELECT {PRODUCT_COLUMNS} FROM products WHERE id = ?", (product_id,)).fetchone()
+        row = catalog.get_product(conn, product_id)
     if not row:
         raise not_found(product_id)
     return dict(row)
@@ -163,14 +141,9 @@ def get_product(product_id: int):
 def get_price_history(product_id: int):
     """Every observed price and stock state of a product, oldest first."""
     with connect() as conn:
-        if not conn.execute("SELECT 1 FROM products WHERE id = ?", (product_id,)).fetchone():
+        if not catalog.get_product(conn, product_id):
             raise not_found(product_id)
-        rows = conn.execute(
-            """SELECT price_gbp, availability_text, observed_at FROM price_history
-               WHERE product_id = ? ORDER BY observed_at, id""",
-            (product_id,),
-        ).fetchall()
-    return [dict(r) for r in rows]
+        return [dict(r) for r in catalog.price_history(conn, product_id)]
 
 
 @app.get("/catalog/changes", response_model=list[PriceChange], tags=["Price Tracking"])
@@ -184,23 +157,7 @@ def list_changes(
         since_iso = (since if since.tzinfo else since.replace(tzinfo=UTC)).astimezone(UTC).isoformat(timespec="seconds")
 
     with connect() as conn:
-        rows = conn.execute(
-            """WITH ordered AS (
-                   SELECT h.id, h.product_id, p.title, h.price_gbp, h.availability_text, h.observed_at,
-                          LAG(h.price_gbp) OVER w AS previous_price_gbp,
-                          LAG(h.availability_text) OVER w AS previous_availability_text
-                   FROM price_history h JOIN products p ON p.id = h.product_id
-                   WINDOW w AS (PARTITION BY h.product_id ORDER BY h.observed_at, h.id)
-               )
-               SELECT product_id, title, previous_price_gbp, price_gbp,
-                      previous_availability_text, availability_text, observed_at
-               FROM ordered
-               WHERE previous_price_gbp IS NOT NULL AND (? IS NULL OR observed_at > ?)
-               ORDER BY observed_at DESC, id DESC
-               LIMIT ?""",
-            (since_iso, since_iso, limit),
-        ).fetchall()
-    return [dict(r) for r in rows]
+        return [dict(r) for r in catalog.price_changes(conn, since_iso, limit)]
 
 
 @app.delete(
@@ -212,7 +169,7 @@ def list_changes(
 def delete_product(product_id: int):
     """Protected: removes a product and its price history."""
     with connect() as conn:
-        deleted = conn.execute("DELETE FROM products WHERE id = ?", (product_id,)).rowcount
+        deleted = catalog.delete_product(conn, product_id)
     if not deleted:
         raise not_found(product_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)

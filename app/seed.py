@@ -3,8 +3,9 @@
 Run with: python -m app.seed
 """
 
+from app.catalog import store_products
 from app.database import connect, init_db
-from app.scraper import now_iso, store_products
+from app.scraper import now_iso
 
 PAGE = "https://books.toscrape.com/catalogue/page-1.html"
 SAMPLE = [
