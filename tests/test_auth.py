@@ -1,6 +1,8 @@
 import jwt
 import pytest
-from conftest import login
+from conftest import JWT_SECRET, login
+
+from app.auth import create_access_token
 
 
 def test_health(client):
@@ -18,7 +20,7 @@ def test_login_returns_signed_jwt(client):
     assert body["expires_in"] > 0
     claims = jwt.decode(
         body["access_token"],
-        "test-secret-that-is-long-enough-for-hs256",
+        JWT_SECRET,
         algorithms=["HS256"],
         issuer="competitor-watch-api",
     )
@@ -59,8 +61,8 @@ def test_token_signed_with_another_secret_is_rejected(client):
     assert r.status_code == 401
 
 
-def test_expired_token_is_rejected(app_env, client):
-    expired = app_env.main.create_access_token("tester", expires_minutes=-1)
+def test_expired_token_is_rejected(client):
+    expired = create_access_token("tester", expires_minutes=-1)
     r = client.post("/catalog/sync", headers={"Authorization": f"Bearer {expired}"})
     assert r.status_code == 401
     assert r.json()["detail"]["error"] == "Token expired"

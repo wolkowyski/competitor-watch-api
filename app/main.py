@@ -1,14 +1,14 @@
+"""HTTP routes."""
+
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 
-from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, HTTPException, Query, Response, status
 
-# Load .env before importing modules that read configuration at import time
-load_dotenv()
-
-from auth import JWT_EXPIRE_MINUTES, check_credentials, create_access_token, verify_jwt_token  # noqa: E402
-from database import connect, init_db  # noqa: E402
-from models import (  # noqa: E402
+from app import __version__, config
+from app.auth import check_credentials, create_access_token, verify_jwt_token
+from app.database import connect, init_db
+from app.models import (
     PriceChange,
     PricePoint,
     ProductOut,
@@ -17,9 +17,14 @@ from models import (  # noqa: E402
     TokenRequest,
     TokenResponse,
 )
-from scraper import SyncFailedError, run_polite_ingestion  # noqa: E402
+from app.scraper import SyncFailedError, run_polite_ingestion
 
-VERSION = "1.1.0"
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    init_db()
+    yield
+
 
 app = FastAPI(
     title="CompetitorWatch API",
@@ -27,10 +32,9 @@ app = FastAPI(
         "Ingests a competitor's product catalog, normalizes prices and stock, "
         "and tracks every price and stock change over time."
     ),
-    version=VERSION,
+    version=__version__,
+    lifespan=lifespan,
 )
-
-init_db()
 
 PRODUCT_COLUMNS = "id, title, product_url, price_text, price_gbp, availability_text, rating_text, fetched_at"
 
@@ -43,7 +47,7 @@ def not_found(product_id: int) -> HTTPException:
 def read_root():
     return {
         "project": "CompetitorWatch API",
-        "version": VERSION,
+        "version": __version__,
         "docs": "/docs",
         "endpoints": [
             "/health",
@@ -65,7 +69,7 @@ def health_check():
         db_status = "connected"
     except Exception:
         db_status = "disconnected"
-    return {"status": "healthy", "database": db_status, "version": VERSION}
+    return {"status": "healthy", "database": db_status, "version": __version__}
 
 
 @app.post("/auth/token", response_model=TokenResponse, tags=["Auth"])
@@ -78,7 +82,7 @@ def issue_token(body: TokenRequest):
         )
     return TokenResponse(
         access_token=create_access_token(body.username),
-        expires_in=JWT_EXPIRE_MINUTES * 60,
+        expires_in=config.JWT_EXPIRE_MINUTES * 60,
     )
 
 
@@ -87,11 +91,11 @@ def issue_token(body: TokenRequest):
     status_code=status.HTTP_201_CREATED,
     response_model=SyncSummary,
     tags=["Catalog Ingestion"],
+    dependencies=[Depends(verify_jwt_token)],
     responses={502: {"description": "The competitor site could not be reached"}},
 )
 def trigger_catalog_sync(
     refresh: bool = Query(False, description="Ignore the page cache and fetch every page again"),
-    claims: dict = Depends(verify_jwt_token),
 ):
     """Protected: crawls up to 3 catalog pages, upserts the products and records price and stock changes."""
     try:
@@ -199,8 +203,13 @@ def list_changes(
     return [dict(r) for r in rows]
 
 
-@app.delete("/catalog/products/{product_id}", status_code=status.HTTP_204_NO_CONTENT, tags=["Catalog Query"])
-def delete_product(product_id: int, claims: dict = Depends(verify_jwt_token)):
+@app.delete(
+    "/catalog/products/{product_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(verify_jwt_token)],
+    tags=["Catalog Query"],
+)
+def delete_product(product_id: int):
     """Protected: removes a product and its price history."""
     with connect() as conn:
         deleted = conn.execute("DELETE FROM products WHERE id = ?", (product_id,)).rowcount

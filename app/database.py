@@ -1,11 +1,10 @@
 """SQLite connection and schema."""
 
-import os
 import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
 
-DB_PATH = os.getenv("DATABASE_FILE", "competitor_data.db")
+from app import config
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS products (
@@ -47,7 +46,7 @@ CREATE TABLE IF NOT EXISTS sync_logs (
 
 
 def get_db() -> sqlite3.Connection:
-    conn = sqlite3.connect(DB_PATH)
+    conn = sqlite3.connect(config.DATABASE_FILE)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     return conn

@@ -11,17 +11,13 @@ from urllib.parse import urljoin
 import requests
 from bs4 import BeautifulSoup
 
-from database import connect
+from app import __version__, config
+from app.database import connect
 
 logger = logging.getLogger("competitorwatch.scraper")
 
-CACHE_DIR = os.getenv("CACHE_DIR", "cache")
-# Cached pages older than this are fetched again, so a re-sync sees new prices
-CACHE_TTL_SECONDS = int(os.getenv("CACHE_TTL_SECONDS", "3600"))
-os.makedirs(CACHE_DIR, exist_ok=True)
-
 START_URL = "https://books.toscrape.com/catalogue/page-1.html"
-USER_AGENT = "CompetitorWatchBot/1.1 (+https://github.com/wolkowyski/competitor-watch-api)"
+USER_AGENT = f"CompetitorWatchBot/{__version__} (+https://github.com/wolkowyski/competitor-watch-api)"
 REQUEST_DELAY = 0.5  # Polite delay between outbound calls
 TIMEOUT = 10
 RATINGS = {"One", "Two", "Three", "Four", "Five"}
@@ -42,10 +38,10 @@ def parse_price(text: str) -> float | None:
 
 
 def fetch_html_cached(url: str, cache_key: str, refresh: bool = False) -> str | None:
-    cache_path = os.path.join(CACHE_DIR, f"{cache_key}.html")
+    cache_path = os.path.join(config.CACHE_DIR, f"{cache_key}.html")
     if not refresh and os.path.exists(cache_path):
         age = time.time() - os.path.getmtime(cache_path)
-        if age < CACHE_TTL_SECONDS:
+        if age < config.CACHE_TTL_SECONDS:
             with open(cache_path, encoding="utf-8") as f:
                 return f.read()
 
@@ -61,6 +57,7 @@ def fetch_html_cached(url: str, cache_key: str, refresh: bool = False) -> str | 
     if "charset" not in resp.headers.get("Content-Type", "").lower():
         # Without a declared charset requests assumes ISO-8859-1 and "£" becomes "Â£"
         resp.encoding = resp.apparent_encoding
+    os.makedirs(config.CACHE_DIR, exist_ok=True)
     with open(cache_path, "w", encoding="utf-8") as f:
         f.write(resp.text)
     return resp.text

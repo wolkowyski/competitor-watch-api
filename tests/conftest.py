@@ -1,15 +1,12 @@
 """Shared fixtures. The scraper never touches the network: pages come from in-memory HTML."""
 
-import importlib
-import sys
-from pathlib import Path
-from types import SimpleNamespace
-
 import pytest
 from fastapi.testclient import TestClient
 
-ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT))
+from app import config, scraper
+from app.main import app
+
+JWT_SECRET = "test-secret-that-is-long-enough-for-hs256"
 
 PAGE_TEMPLATE = "<html><body>{pods}{next}</body></html>"
 POD_TEMPLATE = """
@@ -36,28 +33,29 @@ def make_page(books, has_next):
     return PAGE_TEMPLATE.format(pods=pods, next=nxt)
 
 
-@pytest.fixture()
-def app_env(tmp_path, monkeypatch):
-    monkeypatch.setenv("JWT_SECRET", "test-secret-that-is-long-enough-for-hs256")
-    monkeypatch.setenv("API_USERNAME", "tester")
-    monkeypatch.setenv("API_PASSWORD", "s3cret")
-    monkeypatch.setenv("DATABASE_FILE", str(tmp_path / "test.db"))
-    monkeypatch.setenv("CACHE_DIR", str(tmp_path / "cache"))
-    # Reload so every module reads the test configuration
-    for name in ("auth", "database", "scraper", "main"):
-        sys.modules.pop(name, None)
-    main = importlib.import_module("main")
-    scraper = importlib.import_module("scraper")
-
-    pages = {"page_1": make_page(PAGE_1, True), "page_2": make_page(PAGE_2, False)}
-    real_fetch = scraper.fetch_html_cached
-    monkeypatch.setattr(scraper, "fetch_html_cached", lambda url, key, refresh=False: pages.get(key))
-    return SimpleNamespace(main=main, scraper=scraper, pages=pages, real_fetch=real_fetch, tmp_path=tmp_path)
+@pytest.fixture(autouse=True)
+def settings(tmp_path, monkeypatch):
+    """Every test gets its own database, cache and credentials, and no polite delay."""
+    monkeypatch.setattr(config, "JWT_SECRET", JWT_SECRET)
+    monkeypatch.setattr(config, "API_USERNAME", "tester")
+    monkeypatch.setattr(config, "API_PASSWORD", "s3cret")
+    monkeypatch.setattr(config, "DATABASE_FILE", str(tmp_path / "test.db"))
+    monkeypatch.setattr(config, "CACHE_DIR", str(tmp_path / "cache"))
+    monkeypatch.setattr(scraper, "REQUEST_DELAY", 0)
 
 
 @pytest.fixture()
-def client(app_env):
-    return TestClient(app_env.main.app)
+def pages(monkeypatch):
+    """The catalog the crawler sees. Change an entry to simulate the site changing, or delete it to make it fail."""
+    catalog = {"page_1": make_page(PAGE_1, True), "page_2": make_page(PAGE_2, False)}
+    monkeypatch.setattr(scraper, "fetch_html_cached", lambda url, key, refresh=False: catalog.get(key))
+    return catalog
+
+
+@pytest.fixture()
+def client(pages):
+    with TestClient(app) as test_client:  # the context manager runs the startup hook
+        yield test_client
 
 
 def login(client, username="tester", password="s3cret"):
