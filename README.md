@@ -32,28 +32,15 @@ I built it as the capstone of the FlyRank Backend AI Engineering track ([v1.0.0]
 ## Architecture
 
 ```mermaid
-flowchart LR
-    client([Client])
-    subgraph app
-        main["main.py<br/>routes and validation"]
-        auth["auth.py<br/>JWT"]
-        scraper["scraper.py<br/>crawl and parse"]
-        catalog["catalog.py<br/>queries"]
-        database["database.py<br/>connection and schema"]
-    end
-    site[["books.toscrape.com"]]
-    cache[("Page cache<br/>on disk")]
-    db[("SQLite")]
-
-    client -->|HTTP| main
-    main -->|write routes| auth
-    main -->|sync| scraper
-    main -->|read, delete| catalog
-    scraper -->|500 ms apart| site
-    scraper <--> cache
+flowchart TB
+    client([Client]) -->|HTTP| main["main.py<br/>routes and validation"]
+    main -->|write routes| auth["auth.py<br/>JWT"]
+    main -->|sync| scraper["scraper.py<br/>crawl and parse"]
+    main -->|read, delete| catalog["catalog.py<br/>queries"]
+    scraper -->|500 ms apart| site[["books.toscrape.com"]]
+    scraper <--> cache[("Page cache<br/>on disk")]
     scraper -->|store| catalog
-    main & scraper -.->|open a connection| database
-    catalog & database --> db
+    catalog --> db[("SQLite")]
 ```
 
 | Module | Responsibility |
@@ -73,15 +60,12 @@ There is one source and one database, so the modules are plain functions that ca
 
 ```mermaid
 flowchart TD
-    A["POST /catalog/sync"] --> B{"Page cached<br/>and fresh?"}
-    B -- yes --> D["Parse the products"]
-    B -- no --> C["Fetch the page"]
-    C -- fails --> E{"Any page<br/>read before?"}
-    E -- no --> X["502, logged as FAILED"]
-    E -- yes --> P["Keep what was read,<br/>logged as PARTIAL"]
-    C -- ok --> D
-    D -- "next page, up to 3" --> B
-    D -- "last page" --> F{"Each product:<br/>already known?"}
+    A["POST /catalog/sync"] --> B["Get the page: from the cache<br/>if it is fresh, else from the site"]
+    B -- ok --> C["Parse the products"]
+    C -- "next page, up to 3" --> B
+    B -- "fails on page 1" --> X["502, logged as FAILED"]
+    B -- "fails later" --> P["Keep what was read,<br/>logged as PARTIAL"]
+    C -- "last page" --> F{"Product<br/>already known?"}
     P --> F
     F -- no --> G["Insert it with its<br/>first history row"]
     F -- yes --> H{"Price or stock<br/>changed?"}

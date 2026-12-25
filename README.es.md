@@ -32,28 +32,15 @@ La hice como proyecto final del track Backend AI Engineering de FlyRank ([v1.0.0
 ## Arquitectura
 
 ```mermaid
-flowchart LR
-    client([Cliente])
-    subgraph app
-        main["main.py<br/>rutas y validación"]
-        auth["auth.py<br/>JWT"]
-        scraper["scraper.py<br/>recorrido y parseo"]
-        catalog["catalog.py<br/>consultas"]
-        database["database.py<br/>conexión y esquema"]
-    end
-    site[["books.toscrape.com"]]
-    cache[("Caché de páginas<br/>en disco")]
-    db[("SQLite")]
-
-    client -->|HTTP| main
-    main -->|rutas que escriben| auth
-    main -->|sincronizar| scraper
-    main -->|leer, borrar| catalog
-    scraper -->|cada 500 ms| site
-    scraper <--> cache
+flowchart TB
+    client([Cliente]) -->|HTTP| main["main.py<br/>rutas y validación"]
+    main -->|rutas que escriben| auth["auth.py<br/>JWT"]
+    main -->|sincronizar| scraper["scraper.py<br/>recorrido y parseo"]
+    main -->|leer, borrar| catalog["catalog.py<br/>consultas"]
+    scraper -->|cada 500 ms| site[["books.toscrape.com"]]
+    scraper <--> cache[("Caché de páginas<br/>en disco")]
     scraper -->|guardar| catalog
-    main & scraper -.->|abren una conexión| database
-    catalog & database --> db
+    catalog --> db[("SQLite")]
 ```
 
 | Módulo | Responsabilidad |
@@ -73,15 +60,12 @@ Hay una sola fuente y una sola base, así que los módulos son funciones simples
 
 ```mermaid
 flowchart TD
-    A["POST /catalog/sync"] --> B{"¿Página en caché<br/>y vigente?"}
-    B -- sí --> D["Extraer los productos"]
-    B -- no --> C["Bajar la página"]
-    C -- falla --> E{"¿Se leyó alguna<br/>página antes?"}
-    E -- no --> X["502, queda como FAILED"]
-    E -- sí --> P["Conserva lo leído,<br/>queda como PARTIAL"]
-    C -- ok --> D
-    D -- "página siguiente, hasta 3" --> B
-    D -- "última página" --> F{"Cada producto:<br/>¿ya existía?"}
+    A["POST /catalog/sync"] --> B["Obtener la página: de la caché<br/>si está vigente, si no del sitio"]
+    B -- ok --> C["Extraer los productos"]
+    C -- "página siguiente, hasta 3" --> B
+    B -- "falla en la página 1" --> X["502, queda como FAILED"]
+    B -- "falla después" --> P["Conserva lo leído,<br/>queda como PARTIAL"]
+    C -- "última página" --> F{"¿El producto<br/>ya existía?"}
     P --> F
     F -- no --> G["Insertarlo con su<br/>primera fila de historial"]
     F -- sí --> H{"¿Cambió el precio<br/>o el stock?"}
