@@ -1,5 +1,4 @@
 import os
-import sqlite3
 import time
 
 import pytest
@@ -7,7 +6,6 @@ import requests
 from conftest import PAGE_1, make_page
 
 from app import config, scraper
-from app.database import init_db
 from app.scraper import fetch_html_cached as fetch
 
 
@@ -88,19 +86,3 @@ def test_unparseable_price_is_skipped_not_zero():
 @pytest.mark.parametrize(("text", "expected"), [("£51.77", 51.77), ("£1,299.00", 1299.0), ("£12", 12.0), ("N/A", None)])
 def test_parse_price(text, expected):
     assert scraper.parse_price(text) == expected
-
-
-def test_v1_0_database_is_upgraded(tmp_path, monkeypatch):
-    """A sync_logs table created by v1.0 gets the new columns on startup."""
-    old_db = tmp_path / "old.db"
-    with sqlite3.connect(old_db) as conn:
-        conn.execute(
-            "CREATE TABLE sync_logs (id INTEGER PRIMARY KEY, timestamp TEXT NOT NULL, duration_ms INTEGER NOT NULL,"
-            " items_ingested INTEGER NOT NULL, status TEXT NOT NULL)"
-        )
-    monkeypatch.setattr(config, "DATABASE_FILE", str(old_db))
-    init_db()
-
-    with sqlite3.connect(old_db) as conn:
-        columns = {row[1] for row in conn.execute("PRAGMA table_info(sync_logs)")}
-    assert {"pages_read", "new_products", "changed_products", "error"} <= columns

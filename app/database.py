@@ -79,3 +79,9 @@ def init_db() -> None:
         for column, definition in SYNC_LOG_COLUMNS_ADDED_IN_1_1.items():
             if column not in existing:
                 conn.execute(f"ALTER TABLE sync_logs ADD COLUMN {column} {definition}")
+        # v1.0 had no history: without a starting point, the first price change after the upgrade would be lost
+        conn.execute(
+            """INSERT INTO price_history (product_id, price_gbp, availability_text, observed_at)
+               SELECT id, price_gbp, availability_text, fetched_at FROM products
+               WHERE id NOT IN (SELECT product_id FROM price_history)"""
+        )
