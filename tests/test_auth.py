@@ -1,7 +1,10 @@
+from pathlib import Path
+
 import jwt
 import pytest
 from conftest import JWT_SECRET, login
 
+from app import config
 from app.auth import create_access_token
 
 
@@ -10,6 +13,13 @@ def test_health(client):
     assert r.status_code == 200
     assert r.json()["status"] == "healthy"
     assert r.json()["database"] == "connected"
+
+
+def test_health_answers_503_when_the_database_cannot_be_read(client):
+    Path(config.DATABASE_FILE).write_bytes(b"not a database" * 100)
+    r = client.get("/health")
+    assert r.status_code == 503
+    assert r.json()["database"] == "disconnected"
 
 
 def test_login_returns_signed_jwt(client):

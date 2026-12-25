@@ -1,5 +1,6 @@
 """HTTP routes."""
 
+import sqlite3
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 
@@ -59,15 +60,15 @@ def read_root():
     }
 
 
-@app.get("/health", tags=["General"])
-def health_check():
+@app.get("/health", tags=["General"], responses={503: {"description": "The database cannot be read"}})
+def health_check(response: Response):
     try:
         with connect() as conn:
-            conn.execute("SELECT 1")
-        db_status = "connected"
-    except Exception:
-        db_status = "disconnected"
-    return {"status": "healthy", "database": db_status, "version": __version__}
+            conn.execute("SELECT 1 FROM products LIMIT 1")
+    except sqlite3.Error:
+        response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+        return {"status": "unhealthy", "database": "disconnected", "version": __version__}
+    return {"status": "healthy", "database": "connected", "version": __version__}
 
 
 @app.post("/auth/token", response_model=TokenResponse, tags=["Auth"])
