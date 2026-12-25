@@ -90,6 +90,17 @@ def test_failed_sync_returns_502_and_is_logged(pages, client, headers):
     assert last["error"]
 
 
+def test_sync_that_loses_a_page_is_partial(pages, client, headers):
+    del pages["page_2"]
+    body = sync(client, headers).json()
+    assert body["status"] == "partial"
+    assert body["items_ingested"] == 2  # page 1 is kept
+
+    last = client.get("/catalog/syncs").json()[0]
+    assert last["status"] == "PARTIAL"
+    assert last["error"] == "Page 2 could not be fetched"
+
+
 def test_sync_log_lists_completed_runs(client, headers):
     sync(client, headers)
     last = client.get("/catalog/syncs").json()[0]

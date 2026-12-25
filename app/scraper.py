@@ -97,18 +97,24 @@ def parse_page(html: str, page_url: str) -> tuple[list[dict], int, str | None]:
 def run_polite_ingestion(max_pages: int = 3, refresh: bool = False) -> dict:
     start = time.perf_counter()
     url: str | None = START_URL
-    products, skipped, pages_read = [], 0, 0
+    products, skipped, pages_read, error = [], 0, 0, None
 
     for page_number in range(1, max_pages + 1):
-        if url is None:
-            break
         html = fetch_html_cached(url, f"page_{page_number}", refresh=refresh)
         if html is None:
+            error = f"Page {page_number} could not be fetched"
             break
         pages_read += 1
         page_products, page_skipped, url = parse_page(html, url)
         products += page_products
         skipped += page_skipped
+        if url is None:
+            break
+
+    if pages_read == 0:
+        status = "FAILED"
+    else:
+        status = "PARTIAL" if error else "COMPLETED"
 
     observed_at = now_iso()
     with connect() as conn:
@@ -117,20 +123,20 @@ def run_polite_ingestion(max_pages: int = 3, refresh: bool = False) -> dict:
         catalog.log_sync(
             conn,
             timestamp=observed_at,
-            status="COMPLETED" if pages_read else "FAILED",
+            status=status,
             duration_ms=duration_ms,
             pages_read=pages_read,
             items_ingested=len(products),
             new_products=new,
             changed_products=changed,
-            error=None if pages_read else "No catalog page could be fetched",
+            error=error,
         )
 
-    if pages_read == 0:
+    if status == "FAILED":
         raise SyncFailedError("No catalog page could be fetched")
 
     return {
-        "status": "success",
+        "status": "partial" if error else "success",
         "items_ingested": len(products),
         "items_skipped": skipped,
         "new_products": new,

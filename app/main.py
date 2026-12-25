@@ -100,7 +100,10 @@ def issue_token(body: TokenRequest):
 def trigger_catalog_sync(
     refresh: bool = Query(False, description="Ignore the page cache and fetch every page again"),
 ):
-    """Protected: crawls up to 3 catalog pages, upserts the products and records price and stock changes."""
+    """Protected: crawls up to 3 catalog pages, upserts the products and records price and stock changes.
+
+    The status is `partial` when a later page could not be read: what was read before it is kept.
+    """
     try:
         return run_polite_ingestion(max_pages=3, refresh=refresh)
     except SyncFailedError as exc:
