@@ -1,11 +1,10 @@
 """SQLite connection and schema."""
 
-import os
 import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
 
-DB_PATH = os.getenv("DATABASE_FILE", "competitor_data.db")
+from app import config
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS products (
@@ -47,7 +46,7 @@ CREATE TABLE IF NOT EXISTS sync_logs (
 
 
 def get_db() -> sqlite3.Connection:
-    conn = sqlite3.connect(DB_PATH)
+    conn = sqlite3.connect(config.DATABASE_FILE)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     return conn
@@ -80,3 +79,9 @@ def init_db() -> None:
         for column, definition in SYNC_LOG_COLUMNS_ADDED_IN_1_1.items():
             if column not in existing:
                 conn.execute(f"ALTER TABLE sync_logs ADD COLUMN {column} {definition}")
+        # v1.0 had no history: without a starting point, the first price change after the upgrade would be lost
+        conn.execute(
+            """INSERT INTO price_history (product_id, price_gbp, availability_text, observed_at)
+               SELECT id, price_gbp, availability_text, fetched_at FROM products
+               WHERE id NOT IN (SELECT product_id FROM price_history)"""
+        )

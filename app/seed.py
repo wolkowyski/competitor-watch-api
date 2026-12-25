@@ -1,11 +1,11 @@
-"""Loads five sample products without touching the network, for a quick look at the query endpoints."""
+"""Loads five sample products without touching the network, for a quick look at the query endpoints.
 
-from dotenv import load_dotenv
+Run with: python -m app.seed
+"""
 
-load_dotenv()
-
-from database import connect, init_db  # noqa: E402
-from scraper import now_iso, store_products  # noqa: E402
+from app.catalog import store_products
+from app.database import connect, init_db
+from app.scraper import now_iso
 
 PAGE = "https://books.toscrape.com/catalogue/page-1.html"
 SAMPLE = [

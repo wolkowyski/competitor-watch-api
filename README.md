@@ -36,7 +36,7 @@ docker compose up --build -d        # API on http://localhost:8000, data in a na
 python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 cp .env.example .env                                # set JWT_SECRET, API_USERNAME and API_PASSWORD
-uvicorn main:app --reload --port 8000
+uvicorn app.main:app --reload --port 8000
 ```
 
 Interactive documentation: [http://localhost:8000/docs](http://localhost:8000/docs). The demo target is [books.toscrape.com](https://books.toscrape.com), a public sandbox built for scraping practice that stands in for a competitor's store.
@@ -81,7 +81,7 @@ A change looks like this:
 
 > The sandbox site never changes its prices, so against it `/catalog/changes` stays empty. The tests simulate price and stock changes to cover that path.
 
-To explore the query endpoints without touching the network, `python seed.py` loads five sample products.
+To explore the query endpoints without touching the network, `python -m app.seed` loads five sample products.
 
 ## Endpoints
 
@@ -118,12 +118,12 @@ flowchart LR
 
 | File | Responsibility |
 |---|---|
-| [`main.py`](main.py) | FastAPI app and routes |
-| [`scraper.py`](scraper.py) | Crawler, disk cache, parsing, upsert and history |
-| [`auth.py`](auth.py) | JWT issuing and validation |
-| [`database.py`](database.py) | SQLite connection, schema and the v1.0 upgrade |
-| [`models.py`](models.py) | Pydantic request and response models |
-| [`seed.py`](seed.py) | Offline sample data |
+| [`main.py`](app/main.py) | FastAPI app and routes |
+| [`scraper.py`](app/scraper.py) | Crawler, disk cache, parsing, upsert and history |
+| [`auth.py`](app/auth.py) | JWT issuing and validation |
+| [`database.py`](app/database.py) | SQLite connection, schema and the v1.0 upgrade |
+| [`models.py`](app/models.py) | Pydantic request and response models |
+| [`seed.py`](app/seed.py) | Offline sample data |
 
 ## Configuration
 
