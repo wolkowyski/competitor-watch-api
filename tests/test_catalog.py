@@ -1,5 +1,9 @@
+import time
+from concurrent.futures import ThreadPoolExecutor
+
 from conftest import PAGE_1, make_page
 
+from app import scraper
 from app.database import connect
 
 
@@ -77,6 +81,23 @@ def test_changes_since_filters_older_changes(pages, client, headers):
 
 def test_history_of_unknown_product_is_404(client):
     assert client.get("/catalog/products/999/history").status_code == 404
+
+
+def test_simultaneous_syncs_run_one_after_another(client, headers, monkeypatch):
+    active, overlapped = [], []
+
+    def slow_fetch(url, key, refresh=False):
+        overlapped.extend(active)
+        active.append(key)
+        time.sleep(0.05)
+        active.pop()
+        return make_page(PAGE_1, False)
+
+    monkeypatch.setattr(scraper, "fetch_html_cached", slow_fetch)
+    with ThreadPoolExecutor(4) as pool:
+        codes = [r.status_code for r in pool.map(lambda _: sync(client, headers), range(4))]
+    assert codes == [201] * 4
+    assert not overlapped
 
 
 def test_failed_sync_returns_502_and_is_logged(pages, client, headers):

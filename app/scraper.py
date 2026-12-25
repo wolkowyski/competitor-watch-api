@@ -3,6 +3,7 @@
 import logging
 import os
 import re
+import threading
 import time
 from datetime import UTC, datetime
 from urllib.parse import urljoin
@@ -20,6 +21,8 @@ USER_AGENT = f"CompetitorWatchBot/{__version__} (+https://github.com/wolkowyski/
 REQUEST_DELAY = 0.5  # Polite delay between outbound calls
 TIMEOUT = 10
 RATINGS = {"One", "Two", "Three", "Four", "Five"}
+# One crawl at a time: overlapping syncs would multiply the load on the site and insert the same products twice
+SYNC_LOCK = threading.Lock()
 
 
 class SyncFailedError(Exception):
@@ -95,6 +98,11 @@ def parse_page(html: str, page_url: str) -> tuple[list[dict], int, str | None]:
 
 
 def run_polite_ingestion(max_pages: int = 3, refresh: bool = False) -> dict:
+    with SYNC_LOCK:
+        return _ingest(max_pages, refresh)
+
+
+def _ingest(max_pages: int, refresh: bool) -> dict:
     start = time.perf_counter()
     url: str | None = START_URL
     products, skipped, pages_read, error = [], 0, 0, None
