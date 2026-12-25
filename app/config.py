@@ -22,4 +22,7 @@ if not JWT_SECRET:
     logger.warning("JWT_SECRET is not set; using a random secret for this process")
 JWT_EXPIRE_MINUTES = int(os.getenv("JWT_EXPIRE_MINUTES", "30"))
 API_USERNAME = os.getenv("API_USERNAME", "admin")
-API_PASSWORD = os.getenv("API_PASSWORD", "change-me")
+DEFAULT_PASSWORD = "change-me"
+API_PASSWORD = os.getenv("API_PASSWORD", DEFAULT_PASSWORD)
+if API_PASSWORD == DEFAULT_PASSWORD:
+    logger.warning("API_PASSWORD has its default value; change it before exposing the API")

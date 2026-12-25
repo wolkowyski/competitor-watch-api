@@ -4,8 +4,9 @@ services:
     ports:
       - "8000:8000"
     environment:
+      # Left empty, the API signs with a random secret and tokens die on restart
+      JWT_SECRET: ${JWT_SECRET:-}
       # Change these outside a local demo
-      JWT_SECRET: ${JWT_SECRET:-local-demo-secret-change-me}
       API_USERNAME: ${API_USERNAME:-admin}
       API_PASSWORD: ${API_PASSWORD:-change-me}
     volumes:
