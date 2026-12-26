@@ -98,6 +98,8 @@ cp .env.example .env
 
 > [!TIP]
 > Para probar las consultas sin usar la red, `python -m app.seed` carga cinco productos de ejemplo.
+>
+> Si otro programa usa el puerto 8000, agregá `--port 8010` al último comando.
 
 <details>
 <summary><b>Configuración</b></summary>
@@ -150,7 +152,7 @@ Guarda lo que leyó y lo dice. Una lectura que perdió una página es `partial`,
 
 ### Y además
 
-<table><tr><td><picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/speed-dark.svg"><img src="docs/img/icons/speed-light.svg" alt="" width="22" align="absmiddle"></picture> &nbsp;<b>No&nbsp;apura&nbsp;a&nbsp;la&nbsp;tienda</b></td><td>Medio segundo entre pedidos, una lectura a la vez, un nombre propio y las páginas guardadas por una hora.</td></tr><tr><td><picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/lock-dark.svg"><img src="docs/img/icons/lock-light.svg" alt="" width="22" align="absmiddle"></picture> &nbsp;<b>Quién&nbsp;puede&nbsp;escribir</b></td><td>Leer es libre. Leer la tienda y borrar piden un token firmado que vence.</td></tr><tr><td><picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/features-dark.svg"><img src="docs/img/icons/features-light.svg" alt="" width="22" align="absmiddle"></picture> &nbsp;<b>Filtros</b></td><td>Por precio y por palabras del título, en páginas, con el total en una cabecera.</td></tr><tr><td><picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/folder-dark.svg"><img src="docs/img/icons/folder-light.svg" alt="" width="22" align="absmiddle"></picture> &nbsp;<b>Bases&nbsp;viejas</b></td><td>Una de la versión 1.0 se actualiza cuando arranca la API, sin perder sus productos.</td></tr></table>
+<table><tr><td><picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/speed-dark.svg"><img src="docs/img/icons/speed-light.svg" alt="" width="22" align="absmiddle"></picture> &nbsp;<b>Sin&nbsp;apuro</b></td><td>Medio segundo entre pedidos, una lectura a la vez, un nombre propio y las páginas guardadas por una hora.</td></tr><tr><td><picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/lock-dark.svg"><img src="docs/img/icons/lock-light.svg" alt="" width="22" align="absmiddle"></picture> &nbsp;<b>Tokens</b></td><td>Leer es libre. Leer la tienda y borrar piden un token firmado que vence.</td></tr><tr><td><picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/features-dark.svg"><img src="docs/img/icons/features-light.svg" alt="" width="22" align="absmiddle"></picture> &nbsp;<b>Filtros</b></td><td>Por precio y por palabras del título, en páginas, con el total en una cabecera.</td></tr><tr><td><picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/folder-dark.svg"><img src="docs/img/icons/folder-light.svg" alt="" width="22" align="absmiddle"></picture> &nbsp;<b>Bases&nbsp;viejas</b></td><td>Una de la versión 1.0 se actualiza cuando arranca la API, sin perder sus productos.</td></tr></table>
 
 ## <picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/terminal-dark.svg"><img src="docs/img/icons/terminal-light.svg" alt="" width="26" align="absmiddle"></picture> Recorrido
 
@@ -182,15 +184,16 @@ curl -s -X POST "localhost:8000/catalog/sync?refresh=true" -H "Authorization: Be
 <summary><b>PowerShell</b></summary>
 
 ```powershell
+$api = "http://localhost:8000"
 $login = @{ username = "admin"; password = "change-me" } | ConvertTo-Json
-$token = (Invoke-RestMethod localhost:8000/auth/token -Method Post -ContentType application/json -Body $login).access_token
+$token = (Invoke-RestMethod "$api/auth/token" -Method Post -ContentType application/json -Body $login).access_token
 $auth = @{ Authorization = "Bearer $token" }
 
-Invoke-RestMethod localhost:8000/catalog/sync -Method Post -Headers $auth
-Invoke-RestMethod "localhost:8000/catalog/products?min_price=20&max_price=30&limit=5"
-Invoke-RestMethod localhost:8000/catalog/products/1/history
-Invoke-RestMethod localhost:8000/catalog/changes
-Invoke-RestMethod "localhost:8000/catalog/sync?refresh=true" -Method Post -Headers $auth
+Invoke-RestMethod "$api/catalog/sync" -Method Post -Headers $auth
+Invoke-RestMethod "$api/catalog/products?min_price=20&max_price=30&limit=5"
+Invoke-RestMethod "$api/catalog/products/1/history"
+Invoke-RestMethod "$api/catalog/changes"
+Invoke-RestMethod "$api/catalog/sync?refresh=true" -Method Post -Headers $auth
 ```
 
 </details>
@@ -199,17 +202,17 @@ La primera lectura tarda unos cuatro segundos, uno y medio de espera a propósit
 
 ## <picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/report-dark.svg"><img src="docs/img/icons/report-light.svg" alt="" width="26" align="absmiddle"></picture> Endpoints
 
-| | Ruta | Qué hace |
-|---|---|---|
-| `POST` | `/auth/token` | Cambia el usuario y la contraseña por un token |
-| `POST` | `/catalog/sync` | Lee la tienda. `refresh=true` saltea la caché |
-| `GET` | `/catalog/syncs` | Las últimas lecturas, con las parciales y las fallidas |
-| `GET` | `/catalog/products` | `min_price`, `max_price`, `search`, `limit`, `offset` |
-| `GET` | `/catalog/products/{id}` | Un producto |
-| `DELETE` | `/catalog/products/{id}` | Borra un producto y su historial |
-| `GET` | `/catalog/products/{id}/history` | Cada precio y stock que tuvo, del más viejo al más nuevo |
-| `GET` | `/catalog/changes` | Qué cambió, lo más nuevo primero. `since`, `limit` |
-| `GET` | `/health` | Lee la base. `503` si no puede |
+| Ruta | Qué hace |
+|---|---|
+| **Token** | Cambia el usuario y la contraseña por un token<br>`POST /auth/token` |
+| **Lectura** | Lee la tienda. `refresh=true` saltea la caché<br>`POST /catalog/sync` |
+| **Lecturas** | Las últimas, con las parciales y las fallidas<br>`GET /catalog/syncs` |
+| **Productos** | Con `min_price`, `max_price`, `search`, `limit` y `offset`<br>`GET /catalog/products` |
+| **Producto** | Uno de ellos<br>`GET /catalog/products/{id}` |
+| **Borrar** | Borra un producto y su historial<br>`DELETE /catalog/products/{id}` |
+| **Historial** | Cada precio y stock que tuvo, del más viejo al más nuevo<br>`GET /catalog/products/{id}/history` |
+| **Cambios** | Qué cambió, lo más nuevo primero. Con `since` y `limit`<br>`GET /catalog/changes` |
+| **Salud** | Lee la base. `503` si no puede<br>`GET /health` |
 
 `POST /catalog/sync` y `DELETE` piden el token.
 

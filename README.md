@@ -98,6 +98,8 @@ cp .env.example .env
 
 > [!TIP]
 > To try the queries without using the network, `python -m app.seed` loads five sample products.
+>
+> If another program uses port 8000, add `--port 8010` to the last command.
 
 <details>
 <summary><b>Settings</b></summary>
@@ -150,7 +152,7 @@ It keeps what it read and says so. A sync that lost a page is `partial`, one tha
 
 ### And also
 
-<table><tr><td><picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/speed-dark.svg"><img src="docs/img/icons/speed-light.svg" alt="" width="22" align="absmiddle"></picture> &nbsp;<b>It&nbsp;does&nbsp;not&nbsp;hurry&nbsp;the&nbsp;store</b></td><td>Half a second between requests, one reading at a time, a name of its own and the pages kept for an hour.</td></tr><tr><td><picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/lock-dark.svg"><img src="docs/img/icons/lock-light.svg" alt="" width="22" align="absmiddle"></picture> &nbsp;<b>Who&nbsp;can&nbsp;write</b></td><td>Reading is open. Syncing and deleting need a signed token that expires.</td></tr><tr><td><picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/features-dark.svg"><img src="docs/img/icons/features-light.svg" alt="" width="22" align="absmiddle"></picture> &nbsp;<b>Filters</b></td><td>By price and by words of the title, in pages, with the total in a header.</td></tr><tr><td><picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/folder-dark.svg"><img src="docs/img/icons/folder-light.svg" alt="" width="22" align="absmiddle"></picture> &nbsp;<b>Old&nbsp;databases</b></td><td>One from version 1.0 is updated when the API starts, without losing its products.</td></tr></table>
+<table><tr><td><picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/speed-dark.svg"><img src="docs/img/icons/speed-light.svg" alt="" width="22" align="absmiddle"></picture> &nbsp;<b>No&nbsp;hurry</b></td><td>Half a second between requests, one reading at a time, a name of its own and the pages kept for an hour.</td></tr><tr><td><picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/lock-dark.svg"><img src="docs/img/icons/lock-light.svg" alt="" width="22" align="absmiddle"></picture> &nbsp;<b>Tokens</b></td><td>Reading is open. Syncing and deleting need a signed token that expires.</td></tr><tr><td><picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/features-dark.svg"><img src="docs/img/icons/features-light.svg" alt="" width="22" align="absmiddle"></picture> &nbsp;<b>Filters</b></td><td>By price and by words of the title, in pages, with the total in a header.</td></tr><tr><td><picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/folder-dark.svg"><img src="docs/img/icons/folder-light.svg" alt="" width="22" align="absmiddle"></picture> &nbsp;<b>Old&nbsp;databases</b></td><td>One from version 1.0 is updated when the API starts, without losing its products.</td></tr></table>
 
 ## <picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/terminal-dark.svg"><img src="docs/img/icons/terminal-light.svg" alt="" width="26" align="absmiddle"></picture> Walkthrough
 
@@ -182,15 +184,16 @@ curl -s -X POST "localhost:8000/catalog/sync?refresh=true" -H "Authorization: Be
 <summary><b>PowerShell</b></summary>
 
 ```powershell
+$api = "http://localhost:8000"
 $login = @{ username = "admin"; password = "change-me" } | ConvertTo-Json
-$token = (Invoke-RestMethod localhost:8000/auth/token -Method Post -ContentType application/json -Body $login).access_token
+$token = (Invoke-RestMethod "$api/auth/token" -Method Post -ContentType application/json -Body $login).access_token
 $auth = @{ Authorization = "Bearer $token" }
 
-Invoke-RestMethod localhost:8000/catalog/sync -Method Post -Headers $auth
-Invoke-RestMethod "localhost:8000/catalog/products?min_price=20&max_price=30&limit=5"
-Invoke-RestMethod localhost:8000/catalog/products/1/history
-Invoke-RestMethod localhost:8000/catalog/changes
-Invoke-RestMethod "localhost:8000/catalog/sync?refresh=true" -Method Post -Headers $auth
+Invoke-RestMethod "$api/catalog/sync" -Method Post -Headers $auth
+Invoke-RestMethod "$api/catalog/products?min_price=20&max_price=30&limit=5"
+Invoke-RestMethod "$api/catalog/products/1/history"
+Invoke-RestMethod "$api/catalog/changes"
+Invoke-RestMethod "$api/catalog/sync?refresh=true" -Method Post -Headers $auth
 ```
 
 </details>
@@ -199,17 +202,17 @@ The first reading takes about four seconds, one and a half of them waiting on pu
 
 ## <picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/report-dark.svg"><img src="docs/img/icons/report-light.svg" alt="" width="26" align="absmiddle"></picture> Endpoints
 
-| | Path | What it does |
-|---|---|---|
-| `POST` | `/auth/token` | Exchanges the user and the password for a token |
-| `POST` | `/catalog/sync` | Reads the store. `refresh=true` skips the cache |
-| `GET` | `/catalog/syncs` | The last readings, with the partial and the failed ones |
-| `GET` | `/catalog/products` | `min_price`, `max_price`, `search`, `limit`, `offset` |
-| `GET` | `/catalog/products/{id}` | One product |
-| `DELETE` | `/catalog/products/{id}` | Deletes a product and its history |
-| `GET` | `/catalog/products/{id}/history` | Every price and stock it had, oldest first |
-| `GET` | `/catalog/changes` | What changed, newest first. `since`, `limit` |
-| `GET` | `/health` | Reads the database. `503` if it cannot |
+| Route | What it does |
+|---|---|
+| **Token** | Exchanges the user and the password for a token<br>`POST /auth/token` |
+| **Sync** | Reads the store. `refresh=true` skips the cache<br>`POST /catalog/sync` |
+| **Syncs** | The last readings, with the partial and the failed ones<br>`GET /catalog/syncs` |
+| **Products** | With `min_price`, `max_price`, `search`, `limit` and `offset`<br>`GET /catalog/products` |
+| **Product** | One of them<br>`GET /catalog/products/{id}` |
+| **Delete** | Deletes a product and its history<br>`DELETE /catalog/products/{id}` |
+| **History** | Every price and stock it had, oldest first<br>`GET /catalog/products/{id}/history` |
+| **Changes** | What changed, newest first. With `since` and `limit`<br>`GET /catalog/changes` |
+| **Health** | Reads the database. `503` if it cannot<br>`GET /health` |
 
 `POST /catalog/sync` and `DELETE` need the token.
 
