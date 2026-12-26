@@ -1,99 +1,254 @@
-<p align="center"><img src="docs/img/logo.svg" width="88" alt="Logo de CompetitorWatch: una línea de precio que baja en escalones"></p>
+<div align="center">
 
-<h1 align="center">CompetitorWatch API</h1>
+<img src="docs/img/logo.svg" alt="CompetitorWatch" width="110">
 
-<p align="center">Una API REST que lee el catálogo de un competidor y guarda el historial de cada cambio de precio y de stock.</p>
+# CompetitorWatch API
 
-<p align="center">
-  <a href="https://github.com/wolkowyski/competitor-watch-api/actions/workflows/tests.yml"><img src="https://github.com/wolkowyski/competitor-watch-api/actions/workflows/tests.yml/badge.svg" alt="Pruebas"></a>
-  <a href="https://github.com/wolkowyski/competitor-watch-api/releases/latest"><img src="https://img.shields.io/github/v/release/wolkowyski/competitor-watch-api?color=49cc90" alt="Última versión"></a>
-  <img src="https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white" alt="Python 3.11 o posterior">
-  <img src="https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white" alt="FastAPI">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="Licencia MIT"></a>
-</p>
+**Lee el catálogo de un competidor y recuerda cada cambio de precio y de stock.**
 
-<p align="center"><a href="README.md">English</a> · <b>Español</b></p>
+Una API REST hecha con FastAPI y SQLite. Una llamada lee la tienda, y otra responde<br>qué cambió desde el lunes, con el precio de antes y el de ahora.
 
-![Swagger UI: una sincronización encuentra dos precios cambiados y /catalog/changes muestra el precio anterior y el nuevo de cada uno](docs/img/demo.webp)
+<a href="#en-windows"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/es/download-windows-dark.svg"><img src="docs/img/es/download-windows-light.svg" alt="Instalar en Windows" height="46"></picture></a>
+<a href="#en-linux-y-macos"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/es/download-linux-dark.svg"><img src="docs/img/es/download-linux-light.svg" alt="Instalar en Linux" height="46"></picture></a>
 
-<p align="center"><sub>Grabado sobre la API real. Lee una copia local de la tienda de prueba con dos precios editados, porque la pública nunca los cambia.</sub></p>
+<a href="https://github.com/wolkowyski/competitor-watch-api/releases/latest"><img src="https://img.shields.io/github/v/release/wolkowyski/competitor-watch-api?style=flat-square&color=2f81f7&label=versi%C3%B3n" alt="versión"></a>
+<a href="https://github.com/wolkowyski/competitor-watch-api/actions/workflows/tests.yml"><img src="https://img.shields.io/github/actions/workflow/status/wolkowyski/competitor-watch-api/tests.yml?branch=main&style=flat-square&label=tests" alt="tests"></a>
+<a href="LICENSE"><img src="https://img.shields.io/badge/licencia-MIT-6e7681?style=flat-square" alt="licencia: MIT"></a>
 
-## Para qué sirve
+<img src="https://img.shields.io/badge/Python%203.11%2B-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python 3.11+">
+<img src="https://img.shields.io/badge/FastAPI-009688?style=flat-square&logo=fastapi&logoColor=white" alt="FastAPI">
+<img src="https://img.shields.io/badge/Pydantic-E92063?style=flat-square&logo=pydantic&logoColor=white" alt="Pydantic">
+<img src="https://img.shields.io/badge/SQLite-0F80CC?style=flat-square&logo=sqlite&logoColor=white" alt="SQLite">
+<img src="https://img.shields.io/badge/Beautiful%20Soup-5A6B73?style=flat-square" alt="Beautiful Soup">
+<img src="https://img.shields.io/badge/JWT-444444?style=flat-square&logo=jsonwebtokens&logoColor=white" alt="JWT">
+<img src="https://img.shields.io/badge/Docker-2496ED?style=flat-square&logo=docker&logoColor=white" alt="Docker">
+<img src="https://img.shields.io/badge/pytest-0A9EDC?style=flat-square&logo=pytest&logoColor=white" alt="pytest">
+<img src="https://img.shields.io/badge/GitHub%20Actions-2088FF?style=flat-square&logo=githubactions&logoColor=white" alt="GitHub Actions">
 
-Controlar a mano los precios de un competidor es abrir cada producto y copiar números en una planilla, y los de la semana pasada se pierden si nadie los guardó. Esta API lee el catálogo en una sola llamada, lo guarda en SQLite y registra lo que se movió: "¿qué cambió desde el lunes?" pasa a ser una consulta.
+[English](README.md) · **Español**
 
-La hice como proyecto final del track Backend AI Engineering de FlyRank ([v1.0.0](https://github.com/wolkowyski/competitor-watch-api/releases/tag/v1.0.0) es la versión que entregué) y la seguí mejorando. El sitio de prueba es [books.toscrape.com](https://books.toscrape.com), un sandbox público pensado para practicar scraping.
+[El problema](#-el-problema) &nbsp;·&nbsp;
+[Qué hace](#-qué-hace) &nbsp;·&nbsp;
+[Instalación](#-instalación) &nbsp;·&nbsp;
+[Funciones](#-funciones) &nbsp;·&nbsp;
+[Recorrido](#-recorrido) &nbsp;·&nbsp;
+[Endpoints](#-endpoints) &nbsp;·&nbsp;
+[Cómo funciona](#-cómo-funciona) &nbsp;·&nbsp;
+[Límites](#-límites)
 
-- **Historial de precio y stock.** Una sincronización agrega una fila al historial solo cuando algo cambió.
-- **Un crawler respetuoso.** Sigue la paginación, espera 500 ms entre pedidos, se identifica, guarda las páginas en disco y nunca hace dos recorridos a la vez.
-- **Sin datos inventados.** Un producto cuyo precio no se puede leer se saltea y se cuenta, y un puntaje que falta queda en `null`. Si se pierde una página, la sincronización dice `partial`; si no se leyó ninguna, responde `502`.
-- **Tokens firmados.** Las rutas que escriben piden un JWT (HS256) con vencimiento.
+<picture>
+  <source media="(max-width: 600px)" srcset="docs/img/demo-phone.webp">
+  <img src="docs/img/demo.webp" alt="Swagger UI: una lectura encuentra dos precios cambiados, y /catalog/changes muestra el precio de antes y el de ahora de cada uno" width="100%">
+</picture>
 
-## Arquitectura
+<sub>Una lectura encuentra dos precios cambiados, y la API dice cuáles.</sub>
 
-```mermaid
-flowchart TB
-    client([Cliente]) -->|HTTP| main["main.py<br/>rutas y validación"]
-    main -->|rutas que escriben| auth["auth.py<br/>JWT"]
-    main -->|sincronizar| scraper["scraper.py<br/>recorrido y parseo"]
-    main -->|leer, borrar| catalog["catalog.py<br/>consultas"]
-    scraper -->|cada 500 ms| site[["books.toscrape.com"]]
-    scraper <--> cache[("Caché de páginas<br/>en disco")]
-    scraper -->|guardar| catalog
-    catalog --> db[("SQLite")]
+</div>
+
+## <picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/problem-dark.svg"><img src="docs/img/icons/problem-light.svg" alt="" width="26" align="absmiddle"></picture> El problema
+
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/window-dark.svg"><img src="docs/img/icons/window-light.svg" alt="" width="36" align="absmiddle"></picture><br>Mirar a mano lleva demasiado | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/activity-dark.svg"><img src="docs/img/icons/activity-light.svg" alt="" width="36" align="absmiddle"></picture><br>El precio de ayer se perdió | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/limits-dark.svg"><img src="docs/img/icons/limits-light.svg" alt="" width="36" align="absmiddle"></picture><br>Un número errado es peor que ninguno |
+|:---:|:---:|:---:|
+| Para saber los precios de un competidor hay que abrir cada producto y copiar números en una planilla. | La tienda solo muestra el de hoy. Si nadie lo anotó, no se sabe si subió o bajó. | Una página que no carga puede parecer un precio de 0, o un producto que ya no está. |
+
+La hice como proyecto final del curso FlyRank Backend AI Engineering ([v1.0.0](https://github.com/wolkowyski/competitor-watch-api/releases/tag/v1.0.0) es la versión que entregué) y la seguí mejorando. Lee [books.toscrape.com](https://books.toscrape.com), una tienda pública hecha para practicar esto.
+
+## <picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/what-dark.svg"><img src="docs/img/icons/what-light.svg" alt="" width="26" align="absmiddle"></picture> Qué hace
+
+<picture>
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/img/es/history-phone-dark.svg">
+  <source media="(max-width: 600px)" srcset="docs/img/es/history-phone-light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/es/history-dark.svg">
+  <img src="docs/img/es/history-light.svg" alt="El precio de un libro en ocho lecturas diarias. Cambia dos veces, y se guardan solo tres filas" width="100%">
+</picture>
+
+Cada **lectura** (`sync`) recorre las páginas de la tienda y compara cada producto con lo último que sabía. Guarda una fila solo cuando el precio o el stock es distinto, así que leer la tienda todos los días no llena la base con el mismo número. Con esas filas, la API responde cómo llegó un producto a su precio y qué se movió en todo el catálogo desde una fecha.
+
+## <picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/install-dark.svg"><img src="docs/img/icons/install-light.svg" alt="" width="26" align="absmiddle"></picture> Instalación
+
+Con Docker es igual en todos los sistemas. La imagen se publica con cada versión:
+
+```bash
+docker run -p 8000:8000 -e API_PASSWORD=pick-one -v competitorwatch:/data ghcr.io/wolkowyski/competitor-watch-api:latest
 ```
 
-| Módulo | Responsabilidad |
+Después abrí [localhost:8000/docs](http://localhost:8000/docs), donde cada ruta se puede probar desde el navegador. Sin Docker, hace falta Python 3.11 o más nuevo:
+
+### En Windows
+
+```powershell
+git clone https://github.com/wolkowyski/competitor-watch-api.git
+cd competitor-watch-api
+py -m venv .venv
+.venv\Scripts\python -m pip install -r requirements.txt
+copy .env.example .env
+.venv\Scripts\python -m uvicorn app.main:app --reload
+```
+
+### En Linux y macOS
+
+```bash
+git clone https://github.com/wolkowyski/competitor-watch-api.git
+cd competitor-watch-api
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+cp .env.example .env
+.venv/bin/python -m uvicorn app.main:app --reload
+```
+
+> [!TIP]
+> Para probar las consultas sin usar la red, `python -m app.seed` carga cinco productos de ejemplo.
+>
+> Si otro programa usa el puerto 8000, agregá `--port 8010` al último comando.
+
+<details>
+<summary><b>Configuración</b></summary>
+
+Van en `.env` o como variables de entorno. [`.env.example`](.env.example) las tiene todas.
+
+| Variable | Por defecto | Para qué |
+|---|---|---|
+| `JWT_SECRET` | al azar | Firma los tokens. Vacía, dejan de servir cuando la API se reinicia |
+| `JWT_EXPIRE_MINUTES` | `30` | Cuánto dura un token |
+| `API_USERNAME` y `API_PASSWORD` | `admin` y `change-me` | Lo que acepta `/auth/token`. La API avisa mientras la contraseña sea la de fábrica |
+| `DATABASE_FILE` | `competitor_data.db` | El archivo de SQLite |
+| `CACHE_DIR` | `cache` | Dónde se guardan las páginas |
+| `CACHE_TTL_SECONDS` | `3600` | Cuánto se usa una página antes de volver a pedirla |
+
+</details>
+
+## <picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/features-dark.svg"><img src="docs/img/icons/features-light.svg" alt="" width="26" align="absmiddle"></picture> Funciones
+
+### ¿Qué cambió desde el lunes?
+
+```bash
+curl "localhost:8000/catalog/changes?since=2026-12-21"
+```
+
+```json
+[
+  {
+    "product_id": 4,
+    "title": "Sharp Objects",
+    "previous_price_gbp": 47.82,
+    "price_gbp": 52.1,
+    "previous_availability_text": "In stock",
+    "availability_text": "In stock",
+    "observed_at": "2026-12-26T01:21:46+00:00"
+  }
+]
+```
+
+Cada cambio viene con lo que decía antes, y el más nuevo va primero. Incluye el precio y el stock, así que también dice cuándo algo se agotó o volvió. `/catalog/products/{id}/history` da la historia entera de un solo producto.
+
+### ¿Y si una página no carga?
+
+```json
+{ "id": 3, "status": "PARTIAL", "pages_read": 1, "items_ingested": 20, "error": "Page 2 could not be fetched" }
+{ "id": 4, "status": "FAILED",  "pages_read": 0, "items_ingested": 0,  "error": "Page 1 could not be fetched" }
+```
+
+Guarda lo que leyó y lo dice. Una lectura que perdió una página es `partial`, una que no leyó nada responde `502`, y las dos quedan en `/catalog/syncs`. Un producto cuyo precio no se puede leer se saltea y se cuenta, nunca se guarda como 0, y una calificación que falta es `null`.
+
+### Y además
+
+<table><tr><td><picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/speed-dark.svg"><img src="docs/img/icons/speed-light.svg" alt="" width="22" align="absmiddle"></picture> &nbsp;<b>Sin&nbsp;apuro</b></td><td>Medio segundo entre pedidos, una lectura a la vez, un nombre propio y las páginas guardadas por una hora.</td></tr><tr><td><picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/lock-dark.svg"><img src="docs/img/icons/lock-light.svg" alt="" width="22" align="absmiddle"></picture> &nbsp;<b>Tokens</b></td><td>Leer es libre. Leer la tienda y borrar piden un token firmado que vence.</td></tr><tr><td><picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/features-dark.svg"><img src="docs/img/icons/features-light.svg" alt="" width="22" align="absmiddle"></picture> &nbsp;<b>Filtros</b></td><td>Por precio y por palabras del título, en páginas, con el total en una cabecera.</td></tr><tr><td><picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/folder-dark.svg"><img src="docs/img/icons/folder-light.svg" alt="" width="22" align="absmiddle"></picture> &nbsp;<b>Bases&nbsp;viejas</b></td><td>Una de la versión 1.0 se actualiza cuando arranca la API, sin perder sus productos.</td></tr></table>
+
+## <picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/terminal-dark.svg"><img src="docs/img/icons/terminal-light.svg" alt="" width="26" align="absmiddle"></picture> Recorrido
+
+<details open>
+<summary><b>Linux, macOS, Git Bash</b></summary>
+
+```bash
+# 1. Un token, con las credenciales del ejemplo
+TOKEN=$(curl -s -X POST localhost:8000/auth/token -H "Content-Type: application/json" \
+  -d '{"username": "admin", "password": "change-me"}' | python3 -c "import sys, json; print(json.load(sys.stdin)['access_token'])")
+
+# 2. Leer la tienda: 3 páginas, 60 productos
+curl -s -X POST localhost:8000/catalog/sync -H "Authorization: Bearer $TOKEN"
+
+# 3. Filtrar. El total viene en la cabecera X-Total-Count
+curl -i "localhost:8000/catalog/products?min_price=20&max_price=30&limit=5"
+
+# 4. La historia de uno, y todos los cambios
+curl -s localhost:8000/catalog/products/1/history
+curl -s localhost:8000/catalog/changes
+
+# 5. Leerla de nuevo ahora, sin esperar la hora de la caché
+curl -s -X POST "localhost:8000/catalog/sync?refresh=true" -H "Authorization: Bearer $TOKEN"
+```
+
+</details>
+
+<details>
+<summary><b>PowerShell</b></summary>
+
+```powershell
+$api = "http://localhost:8000"
+$login = @{ username = "admin"; password = "change-me" } | ConvertTo-Json
+$token = (Invoke-RestMethod "$api/auth/token" -Method Post -ContentType application/json -Body $login).access_token
+$auth = @{ Authorization = "Bearer $token" }
+
+Invoke-RestMethod "$api/catalog/sync" -Method Post -Headers $auth
+Invoke-RestMethod "$api/catalog/products?min_price=20&max_price=30&limit=5"
+Invoke-RestMethod "$api/catalog/products/1/history"
+Invoke-RestMethod "$api/catalog/changes"
+Invoke-RestMethod "$api/catalog/sync?refresh=true" -Method Post -Headers $auth
+```
+
+</details>
+
+La primera lectura tarda unos cuatro segundos, uno y medio de espera a propósito entre páginas. Con las páginas ya guardadas, 50 ms.
+
+## <picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/report-dark.svg"><img src="docs/img/icons/report-light.svg" alt="" width="26" align="absmiddle"></picture> Endpoints
+
+| Ruta | Qué hace |
 |---|---|
-| [`app/main.py`](app/main.py) | Rutas, validación de parámetros y códigos de estado |
-| [`app/auth.py`](app/auth.py) | Emite y verifica los tokens |
-| [`app/scraper.py`](app/scraper.py) | Baja las páginas, aplica la caché, extrae los productos y ejecuta la sincronización |
-| [`app/catalog.py`](app/catalog.py) | Todas las consultas sobre productos, historial y sincronizaciones |
-| [`app/database.py`](app/database.py) | Conexión, esquema y actualización desde la v1.0 |
-| [`app/models.py`](app/models.py) | Modelos de entrada y de salida |
-| [`app/config.py`](app/config.py) | Configuración desde el entorno |
-| [`app/seed.py`](app/seed.py) | Cinco productos de ejemplo, sin usar la red |
+| **Token** | Cambia el usuario y la contraseña por un token<br>`POST /auth/token` |
+| **Lectura** | Lee la tienda. `refresh=true` saltea la caché<br>`POST /catalog/sync` |
+| **Lecturas** | Las últimas, con las parciales y las fallidas<br>`GET /catalog/syncs` |
+| **Productos** | Con `min_price`, `max_price`, `search`, `limit` y `offset`<br>`GET /catalog/products` |
+| **Producto** | Uno de ellos<br>`GET /catalog/products/{id}` |
+| **Borrar** | Borra un producto y su historial<br>`DELETE /catalog/products/{id}` |
+| **Historial** | Cada precio y stock que tuvo, del más viejo al más nuevo<br>`GET /catalog/products/{id}/history` |
+| **Cambios** | Qué cambió, lo más nuevo primero. Con `since` y `limit`<br>`GET /catalog/changes` |
+| **Salud** | Lee la base. `503` si no puede<br>`GET /health` |
 
-Hay una sola fuente y una sola base, así que los módulos son funciones simples que se llaman entre sí. Una interfaz para poder cambiar cualquiera de las dos tendría hoy una única implementación.
+`POST /catalog/sync` y `DELETE` piden el token.
 
-### Qué hace una sincronización
+## <picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/how-dark.svg"><img src="docs/img/icons/how-light.svg" alt="" width="26" align="absmiddle"></picture> Cómo funciona
 
-```mermaid
-flowchart TD
-    A["POST /catalog/sync"] --> B["Obtener la página: de la caché<br/>si está vigente, si no del sitio"]
-    B -- ok --> C["Extraer los productos"]
-    C -- "página siguiente, hasta 3" --> B
-    B -- "falla en la página 1" --> X["502, queda como FAILED"]
-    B -- "falla después" --> P["Conserva lo leído,<br/>queda como PARTIAL"]
-    C -- "última página" --> F{"¿El producto<br/>ya existía?"}
-    P --> F
-    F -- no --> G["Insertarlo con su<br/>primera fila de historial"]
-    F -- sí --> H{"¿Cambió el precio<br/>o el stock?"}
-    H -- sí --> I["Actualizarlo y sumar<br/>una fila al historial"]
-    H -- no --> J["Actualizar fetched_at"]
-```
+<picture>
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/img/es/flow-phone-dark.svg">
+  <source media="(max-width: 600px)" srcset="docs/img/es/flow-phone-light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/es/flow-dark.svg">
+  <img src="docs/img/es/flow-light.svg" alt="Las rutas llaman al scraper, que lee la tienda y le pasa los productos al catálogo, el único que habla con SQLite" width="100%">
+</picture>
 
-Los productos, el historial y el registro de la sincronización se guardan en una sola transacción. Los productos se identifican por su URL, así que el id se mantiene entre sincronizaciones.
+Hay una sola tienda y una sola base, así que los módulos son funciones simples que se llaman entre sí. Los productos se reconocen por su dirección: un id es el mismo entre lecturas. Todo lo que hace una lectura se guarda en una sola transacción, así que un corte en el medio deja el catálogo anterior.
 
-### Modelo de datos
+`/catalog/changes` compara cada fila del historial con la anterior, con la función de ventana `LAG` de SQL. Por eso ninguna columna tiene que repetir el precio viejo.
+
+<details>
+<summary><b>Las tablas</b></summary>
 
 ```mermaid
 erDiagram
-    products ||--o{ price_history : "tiene"
+    products ||--o{ price_history : "has"
     products {
         integer id PK
         text title
         text product_url UK
-        text price_text "como se publicó"
-        real price_gbp "convertido"
+        text price_text "as published"
+        real price_gbp "parsed"
         text availability_text
-        text rating_text "puede ser null"
+        text rating_text "nullable"
         text source_page
         text fetched_at
     }
     price_history {
         integer id PK
-        integer product_id FK "se borra con el producto"
+        integer product_id FK "deleted with the product"
         real price_gbp
         text availability_text
         text observed_at
@@ -101,118 +256,56 @@ erDiagram
     sync_logs {
         integer id PK
         text timestamp
-        text status "COMPLETED, PARTIAL o FAILED"
+        text status "COMPLETED, PARTIAL or FAILED"
         integer pages_read
         integer items_ingested
         integer new_products
         integer changed_products
         integer duration_ms
-        text error "puede ser null"
+        text error "nullable"
     }
 ```
 
-`GET /catalog/changes` compara cada fila del historial con la anterior del mismo producto usando la función de ventana `LAG`, así que ninguna columna tiene que guardar el precio viejo.
+</details>
 
-## Cómo levantarla
+<details>
+<summary><b>Qué hace una lectura, paso a paso</b></summary>
 
-Con Docker:
-
-```bash
-git clone https://github.com/wolkowyski/competitor-watch-api.git
-cd competitor-watch-api
-docker compose up --build -d
+```mermaid
+flowchart TD
+    A["POST /catalog/sync"] --> B["Traer la página: de la caché<br/>si es reciente, o del sitio"]
+    B -- ok --> C["Interpretar los productos"]
+    C -- "página siguiente, hasta 3" --> B
+    B -- "falla en la página 1" --> X["502, anotada como FAILED"]
+    B -- "falla después" --> P["Guardar lo leído,<br/>anotada como PARTIAL"]
+    C -- "última página" --> F{"¿Producto<br/>conocido?"}
+    P --> F
+    F -- no --> G["Agregarlo con su primera<br/>fila de historial"]
+    F -- sí --> H{"¿Cambió el precio<br/>o el stock?"}
+    H -- sí --> I["Actualizarlo y sumar<br/>una fila de historial"]
+    H -- no --> J["Actualizar fetched_at"]
 ```
 
-Con Python 3.11 o posterior:
+</details>
+
+## <picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/limits-dark.svg"><img src="docs/img/icons/limits-light.svg" alt="" width="26" align="absmiddle"></picture> Límites
+
+- Lee las páginas de books.toscrape.com. Otra tienda necesita sus propios selectores en `scraper.py`.
+- La lectura corre dentro del pedido. Para repetirla todos los días, llamá a `POST /catalog/sync` desde cron o el Programador de tareas.
+- Hay un solo usuario, y no hay límite de intentos para entrar. Antes de abrirla a internet, poné un proxy con límite adelante.
+- SQLite y el candado de una lectura a la vez son para un solo proceso. Varias copias necesitarían PostgreSQL.
+- La tienda nunca cambia sus precios. Para la grabación de arriba se usó una copia local con dos precios editados.
+
+## <picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/dev-dark.svg"><img src="docs/img/icons/dev-light.svg" alt="" width="26" align="absmiddle"></picture> Contribuir
 
 ```bash
-python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
-pip install -r requirements.txt
-cp .env.example .env
-uvicorn app.main:app --reload
-```
-
-La documentación interactiva queda en [localhost:8000/docs](http://localhost:8000/docs). Para probar las consultas sin usar la red, cargá cinco productos de ejemplo con `python -m app.seed`.
-
-También hay una imagen publicada:
-
-```bash
-docker run -p 8000:8000 -e API_PASSWORD=elegi-una -v competitorwatch:/data \
-  ghcr.io/wolkowyski/competitor-watch-api:latest
-```
-
-## Recorrido
-
-```bash
-# 1. Pedir un token (estas son las credenciales de prueba)
-TOKEN=$(curl -s -X POST localhost:8000/auth/token -H "Content-Type: application/json" \
-  -d '{"username": "admin", "password": "change-me"}' | python -c "import sys, json; print(json.load(sys.stdin)['access_token'])")
-
-# 2. Leer el catálogo: 3 páginas, 60 productos
-curl -s -X POST localhost:8000/catalog/sync -H "Authorization: Bearer $TOKEN"
-# {"status":"success","items_ingested":60,"items_skipped":0,"new_products":60,"changed_products":0,"source_pages":3,"duration_ms":4284}
-
-# 3. Filtrar y paginar (el total viene en el encabezado X-Total-Count)
-curl -i "localhost:8000/catalog/products?min_price=20&max_price=30&limit=5"
-curl -s "localhost:8000/catalog/products?search=attic"
-
-# 4. Historial de un producto y todos los cambios desde una fecha
-curl -s localhost:8000/catalog/products/1/history
-curl -s "localhost:8000/catalog/changes?since=2026-12-01T00:00:00Z"
-
-# 5. Sincronizar de nuevo: las páginas salen de la caché durante una hora, salvo que pidas refrescarlas
-curl -s -X POST "localhost:8000/catalog/sync?refresh=true" -H "Authorization: Bearer $TOKEN"
-curl -s localhost:8000/catalog/syncs
-```
-
-En mi computadora la primera sincronización tarda algo más de 4 segundos, de los que 1,5 son la espera entre pedidos. Con las páginas en caché tarda unos 50 ms.
-
-## Endpoints
-
-| Método | Ruta | Token | Descripción |
-|---|---|---|---|
-| `GET` | `/health` | | Lee la base; `503` si no puede |
-| `POST` | `/auth/token` | | Cambia las credenciales por un token |
-| `POST` | `/catalog/sync` | sí | Lee el catálogo. `?refresh=true` ignora la caché |
-| `GET` | `/catalog/syncs` | | Últimas sincronizaciones, incluidas las parciales y las fallidas |
-| `GET` | `/catalog/products` | | Filtros: `min_price`, `max_price`, `search`, `limit`, `offset` |
-| `GET` | `/catalog/products/{id}` | | Un producto |
-| `DELETE` | `/catalog/products/{id}` | sí | Borra un producto y su historial |
-| `GET` | `/catalog/products/{id}/history` | | Cada estado de precio y stock, del más viejo al más nuevo |
-| `GET` | `/catalog/changes` | | Cambios de precio y stock, del más nuevo al más viejo. Filtros: `since` (ISO 8601), `limit` |
-
-## Configuración
-
-Se define en `.env` (partí de [`.env.example`](.env.example)) o como variables de entorno.
-
-| Variable | Valor por defecto | Para qué |
-|---|---|---|
-| `JWT_SECRET` | aleatorio | Clave de firma. Si la dejás vacía, los tokens dejan de servir al reiniciar la API |
-| `JWT_EXPIRE_MINUTES` | `30` | Duración del token |
-| `API_USERNAME` / `API_PASSWORD` | `admin` / `change-me` | Credenciales de `/auth/token`. La API avisa en el log mientras la contraseña sea la de fábrica |
-| `DATABASE_FILE` | `competitor_data.db` | Archivo de SQLite |
-| `CACHE_DIR` | `cache` | Páginas guardadas |
-| `CACHE_TTL_SECONDS` | `3600` | Cuánto tiempo se reutiliza una página guardada |
-
-## Pruebas
-
-```bash
-pip install -r requirements-dev.txt
+python -m pip install -r requirements-dev.txt
 python -m pytest
 ruff check . && ruff format --check .
 ```
 
-Las 38 pruebas corren sin red: el crawler lee páginas armadas en memoria. Cubren los tokens (ausente, mal formado, vencido, firmado con otra clave), la sincronización con sus fallas y los pedidos simultáneos, el historial y los cambios, la caché, la codificación de las páginas, los filtros y la paginación, y la actualización de una base de la v1.0.
+Los tests no usan la red: el scraper lee páginas armadas en memoria. Cubren los tokens, las lecturas con sus fallas, dos lecturas a la vez, el historial, la caché, los filtros y la actualización de una base vieja. Corren en Windows y en Linux con cada cambio, y la imagen de Docker se arma y se le pregunta si está sana.
 
-En cada pull request, la CI las corre con Python 3.11 y 3.14, construye la imagen de Docker y comprueba que responda. Las etiquetas de versión publican la imagen en GitHub Container Registry.
+## <picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/license-dark.svg"><img src="docs/img/icons/license-light.svg" alt="" width="26" align="absmiddle"></picture> Licencia
 
-## Límites
-
-- El parser lee el HTML de books.toscrape.com. Otra tienda necesita sus propios selectores.
-- La sincronización corre dentro del pedido. Para programarla, llamá a `POST /catalog/sync` desde cron o desde un job de CI.
-- Hay un solo usuario, definido en el entorno, y no se limitan los intentos de login. Antes de exponerla, poné adelante un proxy inverso con límite de pedidos.
-- SQLite y el bloqueo de una sincronización por vez suponen un solo proceso. Varias réplicas necesitarían PostgreSQL y un bloqueo compartido.
-
-## Licencia
-
-[MIT](LICENSE) © 2026 Braian Leonel Wolkowyski. Más proyectos en [mi perfil](https://github.com/wolkowyski).
+[MIT](LICENSE) © Braian Leonel Wolkowyski
