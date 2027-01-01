@@ -1,10 +1,10 @@
 # Exact versions, tested together. Dependabot proposes upgrades weekly.
-fastapi==0.168.4
+fastapi==0.170.1
 uvicorn==0.58.0
 pydantic==2.14.4
 requests==2.34.2
 beautifulsoup4==4.15.0
-python-dotenv==1.2.4
+python-dotenv==1.2.5
 PyJWT==2.15.1
 
 # Transitive dependency of FastAPI, pinned on purpose: 1.46.0 breaks FastAPI 0.165.1
